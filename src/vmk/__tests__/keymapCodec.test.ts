@@ -165,7 +165,7 @@ describe("keymapCodec", () => {
   });
 
   it("parses real Toucan 2 conditional_layers cleanly", () => {
-    const repo = "/Users/vvx/Documents/deepseek-harness/default-workspace/toucan2-cg-toggle";
+    const repo = "/Users/vvx/projekt/vmk-toucan2";
     if (!fs.existsSync(repo)) return;
     const keymap = fs.readFileSync(path.join(repo, "config/toucan.keymap"), "utf8");
     const conds = parseConditionalLayers(keymap);

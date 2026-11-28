@@ -283,12 +283,30 @@ describe("dtsParser", () => {
       statusScreenStyle: 1,
       cgToggleSaveDelayMs: 1500,
       splitInputRelayQueueSize: 48,
+      debouncePressMs: 1,
+      debounceReleaseMs: 5,
+      smoothScrolling: true,
+      btTxPowerDbm: 8,
+      btTxBufCount: 16,
+      splitInputDropZeroRel: false,
+      splitDisconnectGuard: true,
+      watchdogEnabled: true,
+      watchdogTimeoutMs: 8000,
     });
 
     const reparsed = parseConfTuning(updated.leftConf, updated.rightConf, SAMPLE_KCONFIG);
     expect(reparsed.statusScreenStyle).toBe(1);
     expect(reparsed.cgToggleSaveDelayMs).toBe(1500);
     expect(reparsed.splitInputRelayQueueSize).toBe(48);
+    expect(reparsed.debouncePressMs).toBe(1);
+    expect(reparsed.debounceReleaseMs).toBe(5);
+    expect(reparsed.smoothScrolling).toBe(true);
+    expect(reparsed.btTxPowerDbm).toBe(8);
+    expect(reparsed.btTxBufCount).toBe(16);
+    expect(reparsed.splitInputDropZeroRel).toBe(false);
+    expect(reparsed.splitDisconnectGuard).toBe(true);
+    expect(reparsed.watchdogEnabled).toBe(true);
+    expect(reparsed.watchdogTimeoutMs).toBe(8000);
   });
 
   it("parses keymap layers from toucan.keymap", () => {
@@ -307,7 +325,7 @@ describe("dtsParser", () => {
   });
 
   it("reads real Toucan 2 firmware repository accurately when present", () => {
-    const repo = "/Users/vvx/Documents/deepseek-harness/default-workspace/toucan2-cg-toggle";
+    const repo = "/Users/vvx/projekt/vmk-toucan2";
     if (!fs.existsSync(repo)) return;
 
     const cgDtsi = fs.readFileSync(path.join(repo, "dts/cg_toggle.dtsi"), "utf8");
@@ -321,6 +339,10 @@ describe("dtsParser", () => {
       "cg_smart_zoom",
       "cg_back",
       "cg_forward",
+      "cg_swipe_up",
+      "cg_swipe_right",
+      "cg_swipe_down",
+      "cg_swipe_left",
     ]);
 
     const keymap = fs.readFileSync(path.join(repo, "config/toucan.keymap"), "utf8");
@@ -334,9 +356,30 @@ describe("dtsParser", () => {
     );
     const hw = parseTrackpadHardware(rightOv);
     expect(hw.sensitivity).toBe(100);
+    expect(hw.reportRateActive).toBe(8);
     expect(hw.scrollAngle).toBe(30);
     expect(hw.invertScrollY).toBe(true);
     expect(parseTrackpadHardware(updateTrackpadHardware(rightOv, hw))).toEqual(hw);
+
+    const leftConf = fs.readFileSync(
+      path.join(repo, "boards/shields/toucan/toucan_left.conf"),
+      "utf8"
+    );
+    const rightConf = fs.readFileSync(
+      path.join(repo, "boards/shields/toucan/toucan_right.conf"),
+      "utf8"
+    );
+    const kconfig = fs.readFileSync(path.join(repo, "Kconfig"), "utf8");
+    const conf = parseConfTuning(leftConf, rightConf, kconfig);
+    expect(conf.debouncePressMs).toBe(1);
+    expect(conf.debounceReleaseMs).toBe(5);
+    expect(conf.btTxPowerDbm).toBe(4);
+    expect(conf.btTxBufCount).toBe(16);
+    expect(conf.splitInputDropZeroRel).toBe(true);
+    expect(conf.splitDisconnectGuard).toBe(true);
+    expect(conf.watchdogEnabled).toBe(true);
+    expect(conf.watchdogTimeoutMs).toBe(5000);
+    expect(conf.smoothScrolling).toBe(false);
 
     const dtsi = fs.readFileSync(
       path.join(repo, "boards/shields/toucan/toucan.dtsi"),

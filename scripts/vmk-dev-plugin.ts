@@ -45,13 +45,7 @@ export const LEFT_MARKERS = [
 export function defaultWorkspacePaths(): VmkWorkspacePaths {
   const home = os.homedir();
   return {
-    firmwareRepoPath: path.join(
-      home,
-      "Documents",
-      "deepseek-harness",
-      "default-workspace",
-      "toucan2-cg-toggle"
-    ),
+    firmwareRepoPath: path.join(home, "projekt", "vmk-toucan2"),
     zmkAppPath: path.join(home, "toucan2-zmk-build", "build-ws", "zmk", "app"),
     westPath: path.join(home, "toucan2-zmk-build", ".venv", "bin", "west"),
     backupsDir: path.join(home, ".local", "share", "toucan2", "backups"),

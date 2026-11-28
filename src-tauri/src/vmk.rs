@@ -17,7 +17,7 @@ const LEFT_MARKERS: [&str; 4] = [
     "HID Over GATT Send Work",
 ];
 
-const EDITABLE_FILES: [&str; 16] = [
+const EDITABLE_FILES: [&str; 19] = [
     "config/toucan.keymap",
     "dts/cg_toggle.dtsi",
     "config/toucan_left.overlay",
@@ -31,8 +31,11 @@ const EDITABLE_FILES: [&str; 16] = [
     "src/cg_toggle.c",
     "src/cg_zoom.c",
     "src/cg_nav.c",
+    "src/cg_swipe.c",
     "src/input_processor_double_tap.c",
     "src/split_input_relay.c",
+    "src/split_input_guard.c",
+    "src/vmk_watchdog.c",
     "host/macos/Sources/Core/ZoomSmoother.swift",
 ];
 
@@ -197,7 +200,7 @@ fn default_paths() -> VmkWorkspacePaths {
     let home = home_dir();
     VmkWorkspacePaths {
         firmware_repo_path: home
-            .join("Documents/deepseek-harness/default-workspace/toucan2-cg-toggle")
+            .join("projekt/vmk-toucan2")
             .to_string_lossy()
             .into_owned(),
         zmk_app_path: home

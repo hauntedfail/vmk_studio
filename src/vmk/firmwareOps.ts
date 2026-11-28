@@ -57,8 +57,11 @@ export const EDITABLE_FILE_DEFS: ReadonlyArray<Pick<EditableRepoFile, "relPath" 
   { relPath: "src/cg_toggle.c", label: "src/cg_toggle.c", category: "source" },
   { relPath: "src/cg_zoom.c", label: "src/cg_zoom.c", category: "source" },
   { relPath: "src/cg_nav.c", label: "src/cg_nav.c", category: "source" },
+  { relPath: "src/cg_swipe.c", label: "src/cg_swipe.c", category: "source" },
   { relPath: "src/input_processor_double_tap.c", label: "src/input_processor_double_tap.c", category: "source" },
   { relPath: "src/split_input_relay.c", label: "src/split_input_relay.c", category: "source" },
+  { relPath: "src/split_input_guard.c", label: "src/split_input_guard.c", category: "source" },
+  { relPath: "src/vmk_watchdog.c", label: "src/vmk_watchdog.c", category: "source" },
   { relPath: "host/macos/Sources/Core/ZoomSmoother.swift", label: "ZoomSmoother.swift", category: "helper" },
 ];
 

@@ -353,6 +353,7 @@ export function parseTrackpadHardware(
     scrollSensitivity: readIntProp(body, "scroll-sensitivity") ?? 100,
     scrollAngle: readIntProp(body, "scroll-angle") ?? 30,
     holdTime: readIntProp(body, "hold-time") ?? 500,
+    reportRateActive: readIntProp(body, "report-rate-active") ?? 13,
     reportRateLp2: readIntProp(body, "report-rate-lp2") ?? 640,
     threeFingerSwipeThrottleMs:
       readIntProp(body, "three-finger-swipe-throttle-ms") ?? 1200,
@@ -391,6 +392,12 @@ export function updateTrackpadHardware(
   );
   body = setOrRemoveDtsProp(body, "scroll-angle", `<${Math.round(next.scrollAngle)}>`, indent);
   body = setOrRemoveDtsProp(body, "hold-time", `<${Math.round(next.holdTime)}>`, indent);
+  body = setOrRemoveDtsProp(
+    body,
+    "report-rate-active",
+    `<${Math.round(next.reportRateActive)}>`,
+    indent
+  );
   body = setOrRemoveDtsProp(
     body,
     "report-rate-lp2",
@@ -703,6 +710,42 @@ function setConfValue(conf: string, key: string, value: string): string {
   return `${conf}${sep}${key}=${value}\n`;
 }
 
+function readBtTxPowerDbm(conf: string): number | null {
+  const m = conf.match(/^\s*CONFIG_BT_CTLR_TX_PWR_(0|PLUS_\d+|MINUS_\d+)\s*=\s*y\b/m);
+  if (!m) return null;
+  const token = m[1];
+  if (token === "0") return 0;
+  if (token.startsWith("PLUS_")) return parseInt(token.slice(5), 10);
+  if (token.startsWith("MINUS_")) return -parseInt(token.slice(6), 10);
+  return null;
+}
+
+function btTxPowerSymbol(dbm: number): string {
+  const rounded = Math.round(dbm);
+  if (rounded >= 8) return "CONFIG_BT_CTLR_TX_PWR_PLUS_8";
+  if (rounded >= 4) return "CONFIG_BT_CTLR_TX_PWR_PLUS_4";
+  return "CONFIG_BT_CTLR_TX_PWR_0";
+}
+
+function setBtTxPower(conf: string, dbm: number): string {
+  const sym = btTxPowerSymbol(dbm);
+  const existingRe = /^\s*CONFIG_BT_CTLR_TX_PWR_(?:0|PLUS_\d+|MINUS_\d+)\s*=\s*[^\s#]+/gm;
+  if (existingRe.test(conf)) {
+    let replaced = false;
+    return conf
+      .replace(existingRe, () => {
+        if (!replaced) {
+          replaced = true;
+          return `${sym}=y`;
+        }
+        return "";
+      })
+      .replace(/\n{3,}/g, "\n\n");
+  }
+  const sep = conf.endsWith("\n") ? "" : "\n";
+  return `${conf}${sep}${sym}=y\n`;
+}
+
 export function parseConfTuning(
   leftConf: string,
   rightConf: string,
@@ -729,6 +772,22 @@ export function parseConfTuning(
       readConfValue(leftConf, "CONFIG_INPUT_THREAD_STACK_SIZE"),
       2048
     ),
+    debouncePressMs: num(
+      readConfValue(leftConf, "CONFIG_ZMK_KSCAN_DEBOUNCE_PRESS_MS") ??
+        readConfValue(rightConf, "CONFIG_ZMK_KSCAN_DEBOUNCE_PRESS_MS"),
+      5
+    ),
+    debounceReleaseMs: num(
+      readConfValue(leftConf, "CONFIG_ZMK_KSCAN_DEBOUNCE_RELEASE_MS") ??
+        readConfValue(rightConf, "CONFIG_ZMK_KSCAN_DEBOUNCE_RELEASE_MS"),
+      5
+    ),
+    smoothScrolling: boolVal(
+      readConfValue(leftConf, "CONFIG_ZMK_POINTING_SMOOTH_SCROLLING"),
+      false
+    ),
+    btTxPowerDbm: readBtTxPowerDbm(leftConf) ?? readBtTxPowerDbm(rightConf) ?? 0,
+    btTxBufCount: num(readConfValue(rightConf, "CONFIG_BT_CONN_TX_MAX"), 3),
     cgToggleEnabled: boolVal(
       readConfValue(leftConf, "CONFIG_ZMK_CG_TOGGLE") ??
         readKconfigDefault(kconfig, "ZMK_CG_TOGGLE"),
@@ -754,6 +813,28 @@ export function parseConfTuning(
       readConfValue(rightConf, "CONFIG_TOUCAN_SPLIT_INPUT_RELAY_STACK_SIZE") ??
         readKconfigDefault(kconfig, "TOUCAN_SPLIT_INPUT_RELAY_STACK_SIZE"),
       1536
+    ),
+    splitInputDropZeroRel: boolVal(
+      readConfValue(rightConf, "CONFIG_VMK_SPLIT_INPUT_DROP_ZERO_REL") ??
+        readKconfigDefault(kconfig, "VMK_SPLIT_INPUT_DROP_ZERO_REL"),
+      true
+    ),
+    splitDisconnectGuard: boolVal(
+      readConfValue(leftConf, "CONFIG_VMK_SPLIT_DISCONNECT_GUARD") ??
+        readKconfigDefault(kconfig, "VMK_SPLIT_DISCONNECT_GUARD"),
+      true
+    ),
+    watchdogEnabled: boolVal(
+      readConfValue(leftConf, "CONFIG_VMK_WATCHDOG") ??
+        readConfValue(rightConf, "CONFIG_VMK_WATCHDOG") ??
+        readKconfigDefault(kconfig, "VMK_WATCHDOG"),
+      true
+    ),
+    watchdogTimeoutMs: num(
+      readConfValue(leftConf, "CONFIG_VMK_WATCHDOG_TIMEOUT_MS") ??
+        readConfValue(rightConf, "CONFIG_VMK_WATCHDOG_TIMEOUT_MS") ??
+        readKconfigDefault(kconfig, "VMK_WATCHDOG_TIMEOUT_MS"),
+      5000
     ),
   };
 }
@@ -796,6 +877,41 @@ export function updateConfTuning(
     String(Math.round(next.inputThreadStackSize))
   );
 
+  left = setConfValue(
+    left,
+    "CONFIG_ZMK_KSCAN_DEBOUNCE_PRESS_MS",
+    String(Math.round(next.debouncePressMs))
+  );
+  right = setConfValue(
+    right,
+    "CONFIG_ZMK_KSCAN_DEBOUNCE_PRESS_MS",
+    String(Math.round(next.debouncePressMs))
+  );
+  left = setConfValue(
+    left,
+    "CONFIG_ZMK_KSCAN_DEBOUNCE_RELEASE_MS",
+    String(Math.round(next.debounceReleaseMs))
+  );
+  right = setConfValue(
+    right,
+    "CONFIG_ZMK_KSCAN_DEBOUNCE_RELEASE_MS",
+    String(Math.round(next.debounceReleaseMs))
+  );
+
+  left = setConfValue(
+    left,
+    "CONFIG_ZMK_POINTING_SMOOTH_SCROLLING",
+    next.smoothScrolling ? "y" : "n"
+  );
+
+  left = setBtTxPower(left, next.btTxPowerDbm);
+  right = setBtTxPower(right, next.btTxPowerDbm);
+
+  const txBufs = String(Math.round(next.btTxBufCount));
+  right = setConfValue(right, "CONFIG_BT_CONN_TX_MAX", txBufs);
+  right = setConfValue(right, "CONFIG_BT_L2CAP_TX_BUF_COUNT", txBufs);
+  right = setConfValue(right, "CONFIG_BT_BUF_ACL_TX_COUNT", txBufs);
+
   left = setConfValue(left, "CONFIG_ZMK_CG_TOGGLE", next.cgToggleEnabled ? "y" : "n");
   left = setConfValue(
     left,
@@ -805,6 +921,12 @@ export function updateConfTuning(
   if (next.cgToggleDebug || readConfValue(left, "CONFIG_ZMK_CG_TOGGLE_DEBUG") !== null) {
     left = setConfValue(left, "CONFIG_ZMK_CG_TOGGLE_DEBUG", next.cgToggleDebug ? "y" : "n");
   }
+
+  left = setConfValue(
+    left,
+    "CONFIG_VMK_SPLIT_DISCONNECT_GUARD",
+    next.splitDisconnectGuard ? "y" : "n"
+  );
 
   right = setConfValue(
     right,
@@ -820,6 +942,24 @@ export function updateConfTuning(
     right,
     "CONFIG_TOUCAN_SPLIT_INPUT_RELAY_STACK_SIZE",
     String(Math.round(next.splitInputRelayStackSize))
+  );
+  right = setConfValue(
+    right,
+    "CONFIG_VMK_SPLIT_INPUT_DROP_ZERO_REL",
+    next.splitInputDropZeroRel ? "y" : "n"
+  );
+
+  left = setConfValue(left, "CONFIG_VMK_WATCHDOG", next.watchdogEnabled ? "y" : "n");
+  right = setConfValue(right, "CONFIG_VMK_WATCHDOG", next.watchdogEnabled ? "y" : "n");
+  left = setConfValue(
+    left,
+    "CONFIG_VMK_WATCHDOG_TIMEOUT_MS",
+    String(Math.round(next.watchdogTimeoutMs))
+  );
+  right = setConfValue(
+    right,
+    "CONFIG_VMK_WATCHDOG_TIMEOUT_MS",
+    String(Math.round(next.watchdogTimeoutMs))
   );
 
   return { leftConf: left, rightConf: right };

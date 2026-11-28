@@ -1112,6 +1112,16 @@ export const FirmwareTunerView = ({
                   onChange={(v) => setTpHw({ ...tpHw, threeFingerSwipeThrottleMs: v })}
                 />
                 <NumberRow
+                  label="Active Report Rate"
+                  hint="8 ms (~125 Hz) aligns with the 7.5 ms split BLE interval; stock default is 13 ms (~77 Hz)."
+                  value={tpHw.reportRateActive}
+                  min={4}
+                  max={20}
+                  step={1}
+                  unit="ms"
+                  onChange={(v) => setTpHw({ ...tpHw, reportRateActive: v })}
+                />
+                <NumberRow
                   label="LP2 Report Rate"
                   value={tpHw.reportRateLp2}
                   min={160}
@@ -1312,7 +1322,110 @@ export const FirmwareTunerView = ({
                   checked={conf.splitInputRelayEnabled}
                   onChange={(v) => setConf({ ...conf, splitInputRelayEnabled: v })}
                 />
+                <SwitchRow
+                  label="VMK_SPLIT_INPUT_DROP_ZERO_REL"
+                  hint="Drop redundant zero-valued X/Y relative events on the right half while preserving sync frames."
+                  checked={conf.splitInputDropZeroRel}
+                  onChange={(v) => setConf({ ...conf, splitInputDropZeroRel: v })}
+                />
+                <SwitchRow
+                  label="VMK_SPLIT_DISCONNECT_GUARD"
+                  hint="Synthesize key-up for held peripheral touch/mouse buttons when the right half disconnects."
+                  checked={conf.splitDisconnectGuard}
+                  onChange={(v) => setConf({ ...conf, splitDisconnectGuard: v })}
+                />
+                <SwitchRow
+                  label="ZMK_POINTING_SMOOTH_SCROLLING"
+                  hint="High-resolution HID wheel multiplier (120x). Keep off if macOS/Windows scroll feels oversized."
+                  checked={conf.smoothScrolling}
+                  onChange={(v) => setConf({ ...conf, smoothScrolling: v })}
+                />
+                <SwitchRow
+                  label="VMK_WATCHDOG"
+                  hint="Arm nRF52840 hardware watchdog (paused in sleep) to recover automatically from workqueue deadlocks."
+                  checked={conf.watchdogEnabled}
+                  onChange={(v) => setConf({ ...conf, watchdogEnabled: v })}
+                />
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 text-xs">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">Debounce Press (ms)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={conf.debouncePressMs}
+                      onChange={(e) =>
+                        setConf({
+                          ...conf,
+                          debouncePressMs: Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      className={INPUT_CLS}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">Debounce Release (ms)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={conf.debounceReleaseMs}
+                      onChange={(e) =>
+                        setConf({
+                          ...conf,
+                          debounceReleaseMs: Math.max(0, parseInt(e.target.value, 10) || 0),
+                        })
+                      }
+                      className={INPUT_CLS}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">BLE TX Power</span>
+                    <select
+                      value={conf.btTxPowerDbm}
+                      onChange={(e) =>
+                        setConf({ ...conf, btTxPowerDbm: parseInt(e.target.value, 10) })
+                      }
+                      className={INPUT_CLS}
+                    >
+                      <option value={0}>0 dBm (Stock)</option>
+                      <option value={4}>+4 dBm (Balanced)</option>
+                      <option value={8}>+8 dBm (Max Range)</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">Right BLE TX Buffers</span>
+                    <input
+                      type="number"
+                      min={3}
+                      max={32}
+                      value={conf.btTxBufCount}
+                      onChange={(e) =>
+                        setConf({
+                          ...conf,
+                          btTxBufCount: Math.max(3, parseInt(e.target.value, 10) || 16),
+                        })
+                      }
+                      className={INPUT_CLS}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-muted-foreground">Watchdog Timeout (ms)</span>
+                    <input
+                      type="number"
+                      min={1000}
+                      max={30000}
+                      step={500}
+                      value={conf.watchdogTimeoutMs}
+                      onChange={(e) =>
+                        setConf({
+                          ...conf,
+                          watchdogTimeoutMs: Math.max(1000, parseInt(e.target.value, 10) || 5000),
+                        })
+                      }
+                      className={INPUT_CLS}
+                    />
+                  </label>
                   <label className="flex flex-col gap-1">
                     <span className="text-muted-foreground">Relay Queue Size</span>
                     <input

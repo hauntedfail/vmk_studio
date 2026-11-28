@@ -81,6 +81,7 @@ export interface TrackpadHardwareTuning {
   scrollSensitivity: number;
   scrollAngle: number;
   holdTime: number;
+  reportRateActive: number;
   reportRateLp2: number;
   threeFingerSwipeThrottleMs: number;
   filterSettings: string;
@@ -152,12 +153,21 @@ export interface FirmwareConfTuning {
   idleSleepTimeoutMs: number;
   statusScreenStyle: number;
   inputThreadStackSize: number;
+  debouncePressMs: number;
+  debounceReleaseMs: number;
+  smoothScrolling: boolean;
+  btTxPowerDbm: number;
+  btTxBufCount: number;
   cgToggleEnabled: boolean;
   cgToggleSaveDelayMs: number;
   cgToggleDebug: boolean;
   splitInputRelayEnabled: boolean;
   splitInputRelayQueueSize: number;
   splitInputRelayStackSize: number;
+  splitInputDropZeroRel: boolean;
+  splitDisconnectGuard: boolean;
+  watchdogEnabled: boolean;
+  watchdogTimeoutMs: number;
 }
 
 export interface PhysicalKeyDef {

@@ -139,7 +139,7 @@ describe("customFirmwareCodec", () => {
   });
 
   it("round-trips real Toucan 2 firmware C & Swift files cleanly without drift", () => {
-    const repo = "/Users/vvx/Documents/deepseek-harness/default-workspace/toucan2-cg-toggle";
+    const repo = "/Users/vvx/projekt/vmk-toucan2";
     if (!fs.existsSync(repo)) return;
 
     const leftOv = fs.readFileSync(
