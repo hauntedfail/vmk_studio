@@ -182,8 +182,10 @@ mod tests {
 
     #[test]
     fn gatt_list_devices_does_not_abort_on_device_id_uuid_read() {
-        let devices =
-            async_std::task::block_on(gatt_list_devices()).expect("gatt_list_devices returned Err");
+        // Use Tauri's Tokio runtime so Linux bluer (D-Bus/BlueZ) has a reactor,
+        // matching how Tauri executes #[tauri::command] async functions at runtime.
+        let devices = tauri::async_runtime::block_on(gatt_list_devices())
+            .expect("gatt_list_devices returned Err");
         eprintln!("gatt_list_devices returned {} device(s)", devices.len());
         for dev in &devices {
             assert!(!dev.id.is_empty());
