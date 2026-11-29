@@ -28,7 +28,8 @@ pub async fn gatt_connect(
         .await
         .map_err(|e| format!("Failed to wait for the BT adapter access: {}", e.message()))?;
 
-    let device_id: DeviceId = serde_json::from_str(&id).unwrap();
+    let device_id: DeviceId =
+        serde_json::from_str(&id).map_err(|e| format!("Invalid BLE device ID: {}", e))?;
     let d = adapter
         .open_device(&device_id)
         .await
@@ -102,7 +103,10 @@ pub async fn gatt_connect(
             *state.conn.lock().await = Some(Box::new(send));
             tauri::async_runtime::spawn(async move {
                 while let Some(data) = recv.next().await {
-                    c.write(&data).await.expect("Write uneventfully");
+                    if let Err(e) = c.write(&data).await {
+                        eprintln!("BLE GATT write failed: {}", e);
+                        break;
+                    }
                 }
 
                 disconnect_handle.abort();
@@ -148,10 +152,10 @@ pub async fn gatt_list_devices() -> Result<Vec<super::commands::AvailableDevice>
     let mut ret = vec![];
 
     if let Ok(a) = adapter {
-        let devices = a
-            .discover_devices(&[SVC_UUID])
-            .await
-            .expect("GET DEVICES!")
+        let Ok(discovered) = a.discover_devices(&[SVC_UUID]).await else {
+            return Ok(ret);
+        };
+        let devices = discovered
             .take_until(async_std::task::sleep(Duration::from_secs(2)))
             .filter_map(|d| ready(d.ok()));
 
@@ -160,9 +164,9 @@ pub async fn gatt_list_devices() -> Result<Vec<super::commands::AvailableDevice>
         while let Some(device) = devices.next().await {
             if check_connected(&a, &device).await {
                 let label = device.name_async().await.unwrap_or("Unknown".to_string());
-                let id = serde_json::to_string(&device.id()).unwrap();
-
-                ret.push(super::commands::AvailableDevice { label, id });
+                if let Ok(id) = serde_json::to_string(&device.id()) {
+                    ret.push(super::commands::AvailableDevice { label, id });
+                }
             } else {
                 println!("Device isn't connected: {:?}", device);
             }
@@ -170,4 +174,19 @@ pub async fn gatt_list_devices() -> Result<Vec<super::commands::AvailableDevice>
     }
 
     Ok(ret)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gatt_list_devices_does_not_abort_on_device_id_uuid_read() {
+        let devices =
+            async_std::task::block_on(gatt_list_devices()).expect("gatt_list_devices returned Err");
+        eprintln!("gatt_list_devices returned {} device(s)", devices.len());
+        for dev in &devices {
+            assert!(!dev.id.is_empty());
+        }
+    }
 }
