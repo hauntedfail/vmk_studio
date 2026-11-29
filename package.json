@@ -18,6 +18,7 @@
     "check:release": "bash scripts/check-release.sh",
     "verify:release": "node scripts/verify-release-assets.mjs",
     "preview": "vite preview",
+    "deploy": "npm run build && wrangler deploy",
     "tauri": "tauri",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"

@@ -42,6 +42,7 @@ const TAB_ORDER: VmkTab[] = ["keymap", "tuner", "files", "build"];
 export interface AppHeaderProps {
   activeTab: VmkTab;
   onSelectTab: (tab: VmkTab) => void;
+  browserOnly?: boolean;
   theme: "dark" | "light";
   onChangeTheme: (theme: "dark" | "light") => void;
   dirtyFileCount?: number;
@@ -61,6 +62,7 @@ export interface AppHeaderProps {
 export const AppHeader = ({
   activeTab,
   onSelectTab,
+  browserOnly = false,
   theme,
   onChangeTheme,
   dirtyFileCount = 0,
@@ -119,17 +121,28 @@ export const AppHeader = ({
 
   const unsaved = backend ? backendUnsaved : Boolean(legacyUnsaved);
 
-  const navItems = [
-    { label: "Keymap", icon: <KeyboardIcon className="w-3.5 h-3.5" /> },
-    { label: "Firmware", icon: <Sliders className="w-3.5 h-3.5" /> },
-    {
-      label: dirtyFileCount > 0 ? `Behaviors (${dirtyFileCount})` : "Behaviors",
-      icon: <FileCode2 className="w-3.5 h-3.5" />,
-    },
-    { label: "Build & Flash", icon: <Hammer className="w-3.5 h-3.5" /> },
-  ];
+  const visibleTabs: VmkTab[] = browserOnly ? ["keymap", "tuner"] : TAB_ORDER;
 
-  const activeIndex = TAB_ORDER.indexOf(activeTab);
+  const navItems = visibleTabs.map((tab) => {
+    switch (tab) {
+      case "keymap":
+        return { label: "Keymap", icon: <KeyboardIcon className="w-3.5 h-3.5" /> };
+      case "tuner":
+        return {
+          label: browserOnly ? "UF2 Patcher" : "Firmware",
+          icon: <Sliders className="w-3.5 h-3.5" />,
+        };
+      case "files":
+        return {
+          label: dirtyFileCount > 0 ? `Behaviors (${dirtyFileCount})` : "Behaviors",
+          icon: <FileCode2 className="w-3.5 h-3.5" />,
+        };
+      case "build":
+        return { label: "Build & Flash", icon: <Hammer className="w-3.5 h-3.5" /> };
+    }
+  });
+
+  const activeIndex = Math.max(0, visibleTabs.indexOf(activeTab));
 
   return (
     <header className="relative z-30 flex items-center justify-between gap-4 h-14 px-4 bg-background border-b border-border max-w-full">
@@ -151,7 +164,7 @@ export const AppHeader = ({
         <GooeyNav
           items={navItems}
           value={activeIndex}
-          onChange={(idx) => onSelectTab(TAB_ORDER[idx] ?? "keymap")}
+          onChange={(idx) => onSelectTab(visibleTabs[idx] ?? "keymap")}
           size="sm"
           activeColor="#FC4C01"
           activeLabelColor="#ffffff"

@@ -394,6 +394,15 @@ function App() {
       ? `${backend.info.protocolVersion ?? backend.protocol.toUpperCase()}${backend.info.transportLabel ? ` · ${backend.info.transportLabel}` : ""}`
       : "Browser client mode";
 
+  const browserOnlyMode =
+    !workspaceLoading && !firmwareModel && !workspaceStatus?.repoExists;
+
+  useEffect(() => {
+    if (browserOnlyMode && (activeTab === "files" || activeTab === "build")) {
+      setActiveTab("keymap");
+    }
+  }, [browserOnlyMode, activeTab]);
+
   const showLiveKeymap = Boolean(
     backend && (keymapSource === "live" || !firmwareModel)
   );
@@ -425,6 +434,7 @@ function App() {
               <AppHeader
                 activeTab={activeTab}
                 onSelectTab={setActiveTab}
+                browserOnly={browserOnlyMode}
                 theme={theme}
                 onChangeTheme={setTheme}
                 dirtyFileCount={workspaceStatus?.dirtyFiles.length ?? 0}
