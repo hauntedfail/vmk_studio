@@ -13,6 +13,7 @@ import type {
 import { applyFirmwarePatch, getGitDiff } from "../api";
 import { auditEndpointSwapBindings } from "../endpointAudit";
 import { ToucanLcdScreenPreview } from "./ToucanHardwareModules";
+import { OfflineUf2ConfigPatcher } from "./OfflineUf2ConfigPatcher";
 import { CodeBlock } from "@/components/ui/code-block";
 import { toast } from "@/components/ui/toast";
 import {
@@ -20,6 +21,7 @@ import {
   Cpu,
   GitCompare,
   Hammer,
+  HardDrive,
   Monitor,
   MousePointer2,
   RotateCcw,
@@ -29,7 +31,13 @@ import {
   Zap,
 } from "lucide-react";
 
-export type TunerSection = "cg" | "holdtap" | "trackpad" | "display" | "system";
+export type TunerSection =
+  | "cg"
+  | "holdtap"
+  | "trackpad"
+  | "display"
+  | "system"
+  | "uf2";
 
 interface FirmwareTunerViewProps {
   firmwareModel: FirmwareModel | null;
@@ -190,7 +198,11 @@ export const FirmwareTunerView = ({
     setConf(firmwareModel.conf);
   }, [firmwareModel]);
 
-  if (!firmwareModel || !holdTap || !tpHw || !tpProc || !gates || !cFeats || !conf) {
+  if (!firmwareModel) {
+    return <OfflineUf2ConfigPatcher standalone />;
+  }
+
+  if (!holdTap || !tpHw || !tpProc || !gates || !cFeats || !conf) {
     return (
       <div className="h-full flex items-center justify-center p-8 text-xs font-mono text-muted-foreground">
         Loading firmware configuration…
@@ -295,6 +307,12 @@ export const FirmwareTunerView = ({
       subtitle: "Kconfig · .conf · ZoomSmoother",
       icon: <Cpu className="w-3.5 h-3.5" />,
     },
+    {
+      id: "uf2",
+      title: "Offline UF2 Patcher",
+      subtitle: "browser-only · .uf2 · CRC-32",
+      icon: <HardDrive className="w-3.5 h-3.5" />,
+    },
   ];
 
   return (
@@ -361,6 +379,8 @@ export const FirmwareTunerView = ({
               className="max-h-72"
             />
           )}
+
+          {section === "uf2" && <OfflineUf2ConfigPatcher />}
 
           {section === "cg" && (
             <>
@@ -1569,42 +1589,44 @@ export const FirmwareTunerView = ({
       </div>
 
       {/* Sticky Bottom Action Bar */}
-      <div className="col-start-2 px-6 py-3 bg-surface border-t border-border flex items-center justify-between gap-4 text-xs">
-        <span className="text-muted-foreground">
-          {isDirty
-            ? "Unsaved parameter edits ready to write to repository."
-            : "All parameters match repository."}
-        </span>
+      {section !== "uf2" && (
+        <div className="col-start-2 px-6 py-3 bg-surface border-t border-border flex items-center justify-between gap-4 text-xs">
+          <span className="text-muted-foreground">
+            {isDirty
+              ? "Unsaved parameter edits ready to write to repository."
+              : "All parameters match repository."}
+          </span>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={!isDirty || saving}
-            onClick={handleResetDraft}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-recess border border-border text-foreground hover:bg-muted disabled:opacity-35 whitespace-nowrap"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset
-          </button>
-          <button
-            type="button"
-            disabled={!isDirty || saving}
-            onClick={handleSave}
-            className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#FC4C01] text-white font-medium hover:opacity-90 disabled:opacity-35 whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? "Writing..." : "Apply to Repo"}
-          </button>
-          <button
-            type="button"
-            onClick={onGoToBuild}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-recess border border-border text-foreground hover:bg-muted font-medium whitespace-nowrap"
-          >
-            <Hammer className="w-3.5 h-3.5 text-[#FC4C01]" />
-            Build &amp; Flash
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={!isDirty || saving}
+              onClick={handleResetDraft}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-recess border border-border text-foreground hover:bg-muted disabled:opacity-35 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
+            </button>
+            <button
+              type="button"
+              disabled={!isDirty || saving}
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-[#FC4C01] text-white font-medium hover:opacity-90 disabled:opacity-35 whitespace-nowrap"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {saving ? "Writing..." : "Apply to Repo"}
+            </button>
+            <button
+              type="button"
+              onClick={onGoToBuild}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-recess border border-border text-foreground hover:bg-muted font-medium whitespace-nowrap"
+            >
+              <Hammer className="w-3.5 h-3.5 text-[#FC4C01]" />
+              Build &amp; Flash
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

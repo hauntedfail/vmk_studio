@@ -1,19 +1,15 @@
-import React, {
-  SetStateAction,
+import {
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
-import { Request } from "@zmkfirmware/zmk-studio-ts-client";
-import { call_rpc } from "../rpc/logging";
 import {
   PhysicalLayout,
   Keymap,
-  SetLayerBindingResponse,
-  SetLayerPropsResponse,
   BehaviorBinding,
   Layer,
 } from "@zmkfirmware/zmk-studio-ts-client/keymap";
@@ -22,13 +18,9 @@ import type { GetBehaviorDetailsResponse } from "@zmkfirmware/zmk-studio-ts-clie
 import { LayerPicker } from "./LayerPicker";
 import { PhysicalLayoutPicker } from "./PhysicalLayoutPicker";
 import { Keymap as KeymapComp } from "./Keymap";
-import { useConnectedDeviceData } from "../rpc/useConnectedDeviceData";
-import { ConnectionContext } from "../rpc/ConnectionContext";
 import { UndoRedoContext } from "../undoRedo";
 import { BehaviorBindingPicker } from "../behaviors/BehaviorBindingPicker";
 import { produce } from "immer";
-import { LockStateContext } from "../rpc/LockStateContext";
-import { LockState } from "@zmkfirmware/zmk-studio-ts-client/core";
 import { deserializeLayoutZoom, LayoutZoom } from "./PhysicalLayout";
 import { useLocalStorageState } from "../misc/useLocalStorageState";
 import type {
@@ -40,7 +32,22 @@ import type {
 import type { ToucanHardwareModuleId } from "../vmk/components/ToucanHardwareModules";
 import { diffKeymapAgainstSnapshot } from "../vmk/customBehaviors";
 import { readSnapshot, saveSnapshot } from "../vmk/api";
-import { Camera, Check, GitCompare, RotateCcw, Shield, ShieldOff } from "lucide-react";
+import { BackendContext } from "../vmk/backends/BackendContext";
+import { BackendLockedError } from "../vmk/backends/types";
+import type { KeyAction } from "../vmk/rynk/loader";
+import { RynkActionEditor } from "../vmk/components/RynkActionEditor";
+import { toast } from "@/components/ui/toast";
+import {
+  Camera,
+  Check,
+  GitCompare,
+  Lock,
+  RotateCcw,
+  Shield,
+  ShieldOff,
+  Unlock,
+  Upload,
+} from "lucide-react";
 
 type BehaviorMap = Record<number, GetBehaviorDetailsResponse>;
 
@@ -50,156 +57,50 @@ export interface KeyboardProps {
   firmwareModel?: FirmwareModel | null;
   snapshots?: SnapshotSummary[];
   backupsDir?: string;
+  reloadToken?: number;
   onSnapshotSaved?: () => Promise<void>;
   onSwitchToRepoKeymap?: () => void;
   onSelectHardwareModule?: (module: ToucanHardwareModuleId) => void;
 }
 
-function useBehaviors(): BehaviorMap {
-  const connection = useContext(ConnectionContext);
-  const lockState = useContext(LockStateContext);
-
-  const [behaviors, setBehaviors] = useState<BehaviorMap>({});
-
-  useEffect(() => {
-    if (
-      !connection.conn ||
-      lockState != LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED
-    ) {
-      setBehaviors({});
-      return;
-    }
-
-    async function startRequest() {
-      setBehaviors({});
-
-      if (!connection.conn) {
-        return;
-      }
-
-      const get_behaviors: Request = {
-        behaviors: { listAllBehaviors: true },
-        requestId: 0,
-      };
-
-      const behavior_list = await call_rpc(connection.conn, get_behaviors);
-      if (!ignore) {
-        const behavior_map: BehaviorMap = {};
-        for (const behaviorId of behavior_list.behaviors?.listAllBehaviors
-          ?.behaviors || []) {
-          if (ignore) {
-            break;
-          }
-          const details_req = {
-            behaviors: { getBehaviorDetails: { behaviorId } },
-            requestId: 0,
-          };
-          const behavior_details = await call_rpc(connection.conn, details_req);
-          const dets: GetBehaviorDetailsResponse | undefined =
-            behavior_details?.behaviors?.getBehaviorDetails;
-
-          if (dets) {
-            behavior_map[dets.id] = dets;
-          }
-        }
-
-        if (!ignore) {
-          setBehaviors(behavior_map);
-        }
-      }
-    }
-
-    let ignore = false;
-    startRequest();
-
-    return () => {
-      ignore = true;
-    };
-  }, [connection, lockState]);
-
-  return behaviors;
+function downloadJsonFile(filename: string, data: unknown) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
-function useLayouts(): [
-  PhysicalLayout[] | undefined,
-  React.Dispatch<SetStateAction<PhysicalLayout[] | undefined>>,
-  number,
-  React.Dispatch<SetStateAction<number>>
-] {
-  const connection = useContext(ConnectionContext);
-  const lockState = useContext(LockStateContext);
+export default function Keyboard({
+  deviceName = "Keyboard",
+  customBehaviors = [],
+  firmwareModel,
+  snapshots = [],
+  backupsDir,
+  reloadToken = 0,
+  onSnapshotSaved,
+  onSwitchToRepoKeymap,
+  onSelectHardwareModule,
+}: KeyboardProps) {
+  const { backend, lockStatus, liveStatus, requestUnlock } =
+    useContext(BackendContext);
+  const undoRedo = useContext(UndoRedoContext);
 
   const [layouts, setLayouts] = useState<PhysicalLayout[] | undefined>(
     undefined
   );
   const [selectedPhysicalLayoutIndex, setSelectedPhysicalLayoutIndex] =
     useState<number>(0);
-
-  useEffect(() => {
-    if (
-      !connection.conn ||
-      lockState != LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED
-    ) {
-      setLayouts(undefined);
-      return;
-    }
-
-    async function startRequest() {
-      setLayouts(undefined);
-
-      if (!connection.conn) {
-        return;
-      }
-
-      const response = await call_rpc(connection.conn, {
-        keymap: { getPhysicalLayouts: true },
-      });
-
-      if (!ignore) {
-        setLayouts(response?.keymap?.getPhysicalLayouts?.layouts);
-        setSelectedPhysicalLayoutIndex(
-          response?.keymap?.getPhysicalLayouts?.activeLayoutIndex || 0
-        );
-      }
-    }
-
-    let ignore = false;
-    startRequest();
-
-    return () => {
-      ignore = true;
-    };
-  }, [connection, lockState]);
-
-  return [
-    layouts,
-    setLayouts,
-    selectedPhysicalLayoutIndex,
-    setSelectedPhysicalLayoutIndex,
-  ];
-}
-
-export default function Keyboard({
-  deviceName = "Toucan",
-  customBehaviors = [],
-  firmwareModel,
-  snapshots = [],
-  backupsDir,
-  onSnapshotSaved,
-  onSwitchToRepoKeymap,
-  onSelectHardwareModule,
-}: KeyboardProps) {
-  const [
-    layouts,
-    _setLayouts,
-    selectedPhysicalLayoutIndex,
-    setSelectedPhysicalLayoutIndex,
-  ] = useLayouts();
-  const [keymap, setKeymap] = useConnectedDeviceData<Keymap>(
-    { keymap: { getKeymap: true } },
-    (km) => km?.keymap?.getKeymap,
-    true
-  );
+  const [keymap, setKeymap] = useState<Keymap | undefined>(undefined);
+  const [behaviors, setBehaviors] = useState<BehaviorMap>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [rynkRevision, setRynkRevision] = useState(0);
 
   const [keymapScale, setKeymapScale] = useLocalStorageState<LayoutZoom>(
     "keymapScale",
@@ -211,26 +112,78 @@ export default function Keyboard({
 
   const [guardEnabled, setGuardEnabled] = useState(true);
   const [compareSnapshotRel, setCompareSnapshotRel] = useState<string>("");
-  const [comparedSnapshot, setComparedSnapshot] = useState<StudioSnapshot | null>(null);
+  const [comparedSnapshot, setComparedSnapshot] =
+    useState<StudioSnapshot | null>(null);
   const [snapshotToast, setSnapshotToast] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [selectedLayerIndex, setSelectedLayerIndex] = useState<number>(0);
   const [selectedKeyPosition, setSelectedKeyPosition] = useState<
     number | undefined
   >(undefined);
-  const behaviors = useBehaviors();
 
-  const conn = useContext(ConnectionContext);
-  const undoRedo = useContext(UndoRedoContext);
+  const canReadLive = Boolean(
+    backend &&
+      (!lockStatus.locked || backend.capabilities.supportsLiveReadWhileLocked)
+  );
 
   useEffect(() => {
     setSelectedLayerIndex(0);
     setSelectedKeyPosition(undefined);
-  }, [conn]);
+    setLoadError(null);
+  }, [backend]);
+
+  useEffect(() => {
+    if (!backend || !canReadLive) {
+      setLayouts(undefined);
+      setKeymap(undefined);
+      setBehaviors({});
+      return;
+    }
+
+    let ignore = false;
+    setLoadError(null);
+
+    (async () => {
+      try {
+        const [layoutRes, behaviorMap, km] = await Promise.all([
+          backend.getPhysicalLayouts(),
+          backend.getBehaviors(),
+          backend.getKeymap(),
+        ]);
+        // Re-fetch projected layouts if Rynk refined fallback layouts after reading keymap.
+        const finalLayouts =
+          backend.protocol === "rynk"
+            ? await backend.getPhysicalLayouts()
+            : layoutRes;
+        if (!ignore) {
+          setLayouts(finalLayouts.layouts);
+          setSelectedPhysicalLayoutIndex(finalLayouts.activeLayoutIndex);
+          setBehaviors(behaviorMap);
+          setKeymap(km);
+          setRynkRevision((r) => r + 1);
+        }
+      } catch (err) {
+        if (!ignore) {
+          console.error("Failed to load live keyboard data", err);
+          setLoadError(
+            err instanceof Error ? err.message : "Failed to load keymap data"
+          );
+        }
+      }
+    })();
+
+    return () => {
+      ignore = true;
+    };
+  }, [backend, canReadLive, reloadToken]);
 
   useEffect(() => {
     if (!compareSnapshotRel) {
       setComparedSnapshot(null);
+      return;
+    }
+    if (compareSnapshotRel === "__local_file__") {
       return;
     }
     let cancelled = false;
@@ -246,106 +199,141 @@ export default function Keyboard({
     };
   }, [compareSnapshotRel, backupsDir]);
 
-  useEffect(() => {
-    async function performSetRequest() {
-      if (!conn.conn || !layouts) {
-        return;
+  const applyPhysicalLayoutSelection = useCallback(
+    async (index: number) => {
+      if (!backend) return;
+      setSelectedPhysicalLayoutIndex(index);
+      const nextKeymap = await backend.setActivePhysicalLayout(index);
+      if (nextKeymap) {
+        setKeymap(nextKeymap);
+        setRynkRevision((r) => r + 1);
       }
-
-      const resp = await call_rpc(conn.conn, {
-        keymap: { setActivePhysicalLayout: selectedPhysicalLayoutIndex },
-      });
-
-      const new_keymap = resp?.keymap?.setActivePhysicalLayout?.ok;
-      if (new_keymap) {
-        setKeymap(new_keymap);
-      } else {
-        console.error(
-          "Failed to set the active physical layout err:",
-          resp?.keymap?.setActivePhysicalLayout?.err
-        );
-      }
-    }
-
-    performSetRequest();
-  }, [selectedPhysicalLayoutIndex]);
+    },
+    [backend]
+  );
 
   const doSelectPhysicalLayout = useCallback(
     (i: number) => {
       const oldLayout = selectedPhysicalLayoutIndex;
+      if (i === oldLayout) return;
       undoRedo?.(async () => {
-        setSelectedPhysicalLayoutIndex(i);
-
+        await applyPhysicalLayoutSelection(i);
         return async () => {
-          setSelectedPhysicalLayoutIndex(oldLayout);
+          await applyPhysicalLayoutSelection(oldLayout);
         };
       });
     },
-    [undoRedo, selectedPhysicalLayoutIndex]
+    [undoRedo, selectedPhysicalLayoutIndex, applyPhysicalLayoutSelection]
   );
 
   const doUpdateBindingAt = useCallback(
     (layerIdx: number, keyPos: number, binding: BehaviorBinding) => {
-      if (!keymap) return;
-      const layerId = keymap.layers[layerIdx].id;
-      const oldBinding = keymap.layers[layerIdx].bindings[keyPos];
+      if (!keymap || !backend) return;
+      const oldBinding = keymap.layers[layerIdx]?.bindings[keyPos];
+      if (!oldBinding) return;
 
       undoRedo?.(async () => {
-        if (!conn.conn) {
-          throw new Error("Not connected");
-        }
-
-        const resp = await call_rpc(conn.conn, {
-          keymap: { setLayerBinding: { layerId, keyPosition: keyPos, binding } },
-        });
-
-        if (
-          resp.keymap?.setLayerBinding ===
-          SetLayerBindingResponse.SET_LAYER_BINDING_RESP_OK
-        ) {
+        try {
+          await backend.setBinding(layerIdx, keyPos, binding);
           setKeymap(
-            produce((draft: any) => {
-              draft.layers[layerIdx].bindings[keyPos] = binding;
+            produce((draft: Keymap | undefined) => {
+              if (draft?.layers[layerIdx]) {
+                draft.layers[layerIdx].bindings[keyPos] = binding;
+              }
             })
           );
-        } else {
-          console.error("Failed to set binding", resp.keymap?.setLayerBinding);
+          setRynkRevision((r) => r + 1);
+        } catch (err) {
+          if (err instanceof BackendLockedError) {
+            toast.warning(err.message);
+            requestUnlock();
+          } else {
+            toast.error(
+              err instanceof Error ? err.message : "Failed to update key binding"
+            );
+          }
+          throw err;
         }
 
         return async () => {
-          if (!conn.conn) {
-            return;
-          }
-
-          const undoResp = await call_rpc(conn.conn, {
-            keymap: {
-              setLayerBinding: { layerId, keyPosition: keyPos, binding: oldBinding },
-            },
-          });
-          if (
-            undoResp.keymap?.setLayerBinding ===
-            SetLayerBindingResponse.SET_LAYER_BINDING_RESP_OK
-          ) {
-            setKeymap(
-              produce((draft: any) => {
+          await backend.setBinding(layerIdx, keyPos, oldBinding);
+          setKeymap(
+            produce((draft: Keymap | undefined) => {
+              if (draft?.layers[layerIdx]) {
                 draft.layers[layerIdx].bindings[keyPos] = oldBinding;
-              })
-            );
-          }
+              }
+            })
+          );
+          setRynkRevision((r) => r + 1);
         };
       });
     },
-    [conn, keymap, undoRedo]
+    [backend, keymap, undoRedo, requestUnlock]
+  );
+
+  const doUpdateRynkActionAt = useCallback(
+    (layerIdx: number, keyPos: number, action: KeyAction) => {
+      if (!keymap || !backend?.setRynkAction || !backend.getRynkAction) return;
+      const oldAction = backend.getRynkAction(layerIdx, keyPos);
+      if (oldAction === undefined) return;
+
+      undoRedo?.(async () => {
+        try {
+          const projected = await backend.setRynkAction!(layerIdx, keyPos, action);
+          setKeymap(
+            produce((draft: Keymap | undefined) => {
+              if (draft?.layers[layerIdx]) {
+                draft.layers[layerIdx].bindings[keyPos] = projected;
+              }
+            })
+          );
+          setRynkRevision((r) => r + 1);
+        } catch (err) {
+          if (err instanceof BackendLockedError) {
+            toast.warning(err.message);
+            requestUnlock();
+          } else {
+            toast.error(
+              err instanceof Error ? err.message : "Failed to write Rynk key action"
+            );
+          }
+          throw err;
+        }
+
+        return async () => {
+          const projectedOld = await backend.setRynkAction!(
+            layerIdx,
+            keyPos,
+            oldAction
+          );
+          setKeymap(
+            produce((draft: Keymap | undefined) => {
+              if (draft?.layers[layerIdx]) {
+                draft.layers[layerIdx].bindings[keyPos] = projectedOld;
+              }
+            })
+          );
+          setRynkRevision((r) => r + 1);
+        };
+      });
+    },
+    [backend, keymap, undoRedo, requestUnlock]
   );
 
   const doUpdateBinding = useCallback(
     (binding: BehaviorBinding) => {
-      if (!keymap || selectedKeyPosition === undefined) {
-        return;
-      }
+      if (!keymap || selectedKeyPosition === undefined) return;
       doUpdateBindingAt(selectedLayerIndex, selectedKeyPosition, binding);
     },
     [keymap, selectedLayerIndex, selectedKeyPosition, doUpdateBindingAt]
+  );
+
+  const doUpdateRynkAction = useCallback(
+    (action: KeyAction) => {
+      if (!keymap || selectedKeyPosition === undefined) return;
+      doUpdateRynkActionAt(selectedLayerIndex, selectedKeyPosition, action);
+    },
+    [keymap, selectedLayerIndex, selectedKeyPosition, doUpdateRynkActionAt]
   );
 
   const selectedBinding = useMemo(() => {
@@ -356,9 +344,23 @@ export default function Keyboard({
     ) {
       return null;
     }
-
     return keymap.layers[selectedLayerIndex].bindings[selectedKeyPosition];
   }, [keymap, selectedLayerIndex, selectedKeyPosition]);
+
+  const selectedRynkAction =
+    backend?.protocol === "rynk" &&
+    backend.getRynkAction &&
+    selectedKeyPosition !== undefined &&
+    rynkRevision >= 0
+      ? backend.getRynkAction(selectedLayerIndex, selectedKeyPosition)
+      : undefined;
+
+  const selectedMatrixPos =
+    selectedKeyPosition !== undefined &&
+    backend?.getKeyMatrixPosition &&
+    selectedPhysicalLayoutIndex >= 0
+      ? backend.getKeyMatrixPosition(selectedKeyPosition)
+      : undefined;
 
   const allDiffs = useMemo(() => {
     if (!keymap || !comparedSnapshot) return [];
@@ -393,7 +395,10 @@ export default function Keyboard({
 
   const handleSaveSnapshot = async () => {
     if (!keymap) return;
-    const note = window.prompt("Optional note for this live keymap snapshot:", "before-edit");
+    const note = window.prompt(
+      "Optional note for this live keymap snapshot:",
+      "before-edit"
+    );
     if (note === null) return;
 
     const behaviorSummaries: StudioSnapshot["behaviors"] = {};
@@ -426,14 +431,38 @@ export default function Keyboard({
       setSnapshotToast(`Saved ${saved.name}`);
       await onSnapshotSaved?.();
       window.setTimeout(() => setSnapshotToast(null), 4000);
-    } catch (e) {
-      window.alert(`Failed to save snapshot: ${e instanceof Error ? e.message : String(e)}`);
+    } catch {
+      // Browser-only mode (no local dev bridge): download snapshot directly as JSON.
+      const slug = (note.trim() || "live").replace(/[^a-zA-Z0-9_-]+/g, "-");
+      const filename = `${deviceName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${slug}.json`;
+      downloadJsonFile(filename, snap);
+      setSnapshotToast(`Downloaded ${filename}`);
+      window.setTimeout(() => setSnapshotToast(null), 4000);
+    }
+  };
+
+  const handleLoadSnapshotFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as StudioSnapshot;
+      if (!Array.isArray(parsed.layers)) {
+        throw new Error("Snapshot JSON is missing layers[]");
+      }
+      setComparedSnapshot(parsed);
+      setCompareSnapshotRel("__local_file__");
+      toast.info(`Loaded snapshot ${file.name}`);
+    } catch (err) {
+      toast.error(
+        `Invalid snapshot file: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
   };
 
   const handleRestoreLayerFromSnapshot = async () => {
     if (!keymap || !comparedSnapshot) return;
-    const diffsOnLayer = allDiffs.filter((d) => d.layerIndex === selectedLayerIndex && d.baseline);
+    const diffsOnLayer = allDiffs.filter(
+      (d) => d.layerIndex === selectedLayerIndex && d.baseline
+    );
     if (diffsOnLayer.length === 0) return;
     const ok = window.confirm(
       `Restore ${diffsOnLayer.length} differing key(s) on layer "${keymap.layers[selectedLayerIndex].name}" from snapshot?`
@@ -448,21 +477,11 @@ export default function Keyboard({
 
   const moveLayer = useCallback(
     (start: number, end: number) => {
+      if (!backend?.moveLayer) return;
       const doMove = async (startIndex: number, destIndex: number) => {
-        if (!conn.conn) {
-          return;
-        }
-
-        const resp = await call_rpc(conn.conn, {
-          keymap: { moveLayer: { startIndex, destIndex } },
-        });
-
-        if (resp.keymap?.moveLayer?.ok) {
-          setKeymap(resp.keymap?.moveLayer?.ok);
-          setSelectedLayerIndex(destIndex);
-        } else {
-          console.error("Error moving", resp);
-        }
+        const updated = await backend.moveLayer!(startIndex, destIndex);
+        setKeymap(updated);
+        setSelectedLayerIndex(destIndex);
       };
 
       undoRedo?.(async () => {
@@ -470,116 +489,69 @@ export default function Keyboard({
         return () => doMove(end, start);
       });
     },
-    [undoRedo, conn]
+    [undoRedo, backend]
   );
 
   const addLayer = useCallback(() => {
+    if (!backend?.addLayer || !backend.removeLayer || !keymap) return;
     async function doAdd(): Promise<number> {
-      if (!conn.conn || !keymap) {
-        throw new Error("Not connected");
-      }
-
-      const resp = await call_rpc(conn.conn, { keymap: { addLayer: {} } });
-
-      if (resp.keymap?.addLayer?.ok) {
-        const newSelection = keymap.layers.length;
-        setKeymap(
-          produce((draft: any) => {
-            draft.layers.push(resp.keymap!.addLayer!.ok!.layer);
-            draft.availableLayers--;
-          })
-        );
-
-        setSelectedLayerIndex(newSelection);
-
-        return resp.keymap.addLayer.ok.index;
-      } else {
-        throw new Error("Failed to add layer:" + resp.keymap?.addLayer?.err);
-      }
+      const added = await backend!.addLayer!();
+      const newSelection = keymap!.layers.length;
+      setKeymap(
+        produce((draft: Keymap | undefined) => {
+          if (!draft) return;
+          draft.layers.push(added.layer);
+          draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
+        })
+      );
+      setSelectedLayerIndex(newSelection);
+      return added.index;
     }
 
     async function doRemove(layerIndex: number) {
-      if (!conn.conn) {
-        throw new Error("Not connected");
-      }
-
-      const resp = await call_rpc(conn.conn, {
-        keymap: { removeLayer: { layerIndex } },
-      });
-
-      if (resp.keymap?.removeLayer?.ok) {
-        setKeymap(
-          produce((draft: any) => {
-            draft.layers.splice(layerIndex, 1);
-            draft.availableLayers++;
-          })
-        );
-      } else {
-        throw new Error(
-          "Failed to remove layer:" + resp.keymap?.removeLayer?.err
-        );
-      }
+      await backend!.removeLayer!(layerIndex);
+      setKeymap(
+        produce((draft: Keymap | undefined) => {
+          if (!draft) return;
+          draft.layers.splice(layerIndex, 1);
+          draft.availableLayers = (draft.availableLayers || 0) + 1;
+        })
+      );
     }
 
     undoRedo?.(async () => {
       const index = await doAdd();
       return () => doRemove(index);
     });
-  }, [conn, undoRedo, keymap]);
+  }, [backend, undoRedo, keymap]);
 
   const removeLayer = useCallback(() => {
+    if (!backend?.removeLayer || !backend.restoreLayer || !keymap) return;
+
     async function doRemove(layerIndex: number): Promise<void> {
-      if (!conn.conn || !keymap) {
-        throw new Error("Not connected");
+      await backend!.removeLayer!(layerIndex);
+      if (layerIndex === keymap!.layers.length - 1) {
+        setSelectedLayerIndex(Math.max(0, layerIndex - 1));
       }
-
-      const resp = await call_rpc(conn.conn, {
-        keymap: { removeLayer: { layerIndex } },
-      });
-
-      if (resp.keymap?.removeLayer?.ok) {
-        if (layerIndex == keymap.layers.length - 1) {
-          setSelectedLayerIndex(layerIndex - 1);
-        }
-        setKeymap(
-          produce((draft: any) => {
-            draft.layers.splice(layerIndex, 1);
-            draft.availableLayers++;
-          })
-        );
-      } else {
-        throw new Error(
-          "Failed to remove layer:" + resp.keymap?.removeLayer?.err
-        );
-      }
+      setKeymap(
+        produce((draft: Keymap | undefined) => {
+          if (!draft) return;
+          draft.layers.splice(layerIndex, 1);
+          draft.availableLayers = (draft.availableLayers || 0) + 1;
+        })
+      );
     }
 
     async function doRestore(layerId: number, atIndex: number) {
-      if (!conn.conn) {
-        throw new Error("Not connected");
-      }
-
-      const resp = await call_rpc(conn.conn, {
-        keymap: { restoreLayer: { layerId, atIndex } },
-      });
-
-      if (resp.keymap?.restoreLayer?.ok) {
-        setKeymap(
-          produce((draft: any) => {
-            draft.layers.splice(atIndex, 0, resp!.keymap!.restoreLayer!.ok);
-            draft.availableLayers--;
-          })
-        );
-        setSelectedLayerIndex(atIndex);
-      } else {
-        throw new Error(
-          "Failed to restore layer:" + resp.keymap?.restoreLayer?.err
-        );
-      }
-    }
-
-    if (!keymap) {
-      throw new Error("No keymap loaded");
+      const restored = await backend!.restoreLayer!(layerId, atIndex);
+      setKeymap(
+        produce((draft: Keymap | undefined) => {
+          if (!draft) return;
+          draft.layers.splice(atIndex, 0, restored);
+          draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
+        })
+      );
+      setSelectedLayerIndex(atIndex);
     }
 
     const index = selectedLayerIndex;
@@ -588,36 +560,20 @@ export default function Keyboard({
       await doRemove(index);
       return () => doRestore(layerId, index);
     });
-  }, [conn, undoRedo, selectedLayerIndex, keymap]);
+  }, [backend, undoRedo, selectedLayerIndex, keymap]);
 
   const changeLayerName = useCallback(
     (id: number, oldName: string, newName: string) => {
+      if (!backend?.setLayerName) return;
       async function changeName(layerId: number, name: string) {
-        if (!conn.conn) {
-          throw new Error("Not connected");
-        }
-
-        const resp = await call_rpc(conn.conn, {
-          keymap: { setLayerProps: { layerId, name } },
-        });
-
-        if (
-          resp.keymap?.setLayerProps ==
-          SetLayerPropsResponse.SET_LAYER_PROPS_RESP_OK
-        ) {
-          setKeymap(
-            produce((draft: any) => {
-              const layer_index = draft.layers.findIndex(
-                (l: Layer) => l.id == layerId
-              );
-              draft.layers[layer_index].name = name;
-            })
-          );
-        } else {
-          throw new Error(
-            "Failed to change layer name:" + resp.keymap?.setLayerProps
-          );
-        }
+        await backend!.setLayerName!(layerId, name);
+        setKeymap(
+          produce((draft: Keymap | undefined) => {
+            if (!draft) return;
+            const layerIndex = draft.layers.findIndex((l: Layer) => l.id === layerId);
+            if (layerIndex >= 0) draft.layers[layerIndex].name = name;
+          })
+        );
       }
 
       undoRedo?.(async () => {
@@ -627,25 +583,40 @@ export default function Keyboard({
         };
       });
     },
-    [conn, undoRedo, keymap]
+    [backend, undoRedo]
   );
 
   useEffect(() => {
     if (!keymap?.layers) return;
-
-    const layers = keymap.layers.length - 1;
-
-    if (selectedLayerIndex > layers) {
-      setSelectedLayerIndex(layers);
+    const maxIdx = Math.max(0, keymap.layers.length - 1);
+    if (selectedLayerIndex > maxIdx) {
+      setSelectedLayerIndex(maxIdx);
     }
   }, [keymap, selectedLayerIndex]);
 
+  const caps = backend?.capabilities;
+  const isRynk = backend?.protocol === "rynk";
+
+  const handleToggleRynkLock = async () => {
+    if (!backend) return;
+    if (lockStatus.locked) {
+      requestUnlock();
+    } else if (backend.lock) {
+      try {
+        await backend.lock();
+        toast.info("Keyboard locked");
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to lock keyboard");
+      }
+    }
+  };
+
   return (
     <div className="h-full grid grid-cols-[220px_1fr] grid-rows-[auto_1fr_minmax(10.5em,auto)] bg-base-300 max-w-full min-w-0 min-h-0 overflow-hidden">
-      {/* VMK Safety & Snapshot Toolbar */}
+      {/* VMK Safety, Rynk Status & Snapshot Toolbar */}
       <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-base-200 border-b border-base-300 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          {onSwitchToRepoKeymap && (
+          {firmwareModel && onSwitchToRepoKeymap && (
             <button
               type="button"
               onClick={onSwitchToRepoKeymap}
@@ -654,6 +625,36 @@ export default function Keyboard({
               Visual Repo Keymap (toucan.keymap)
             </button>
           )}
+
+          {isRynk && backend && (
+            <button
+              type="button"
+              onClick={() => void handleToggleRynkLock()}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-medium transition-colors ${
+                lockStatus.locked
+                  ? "bg-amber-950/40 border-amber-500/45 text-amber-300 hover:bg-amber-950/60"
+                  : "bg-emerald-950/40 border-emerald-500/45 text-emerald-300 hover:bg-emerald-950/60"
+              }`}
+              title={
+                lockStatus.locked
+                  ? "Click to start Rynk unlock_poll ceremony"
+                  : "Click to relock the Rynk session"
+              }
+            >
+              {lockStatus.locked ? (
+                <>
+                  <Lock className="w-3.5 h-3.5" />
+                  Locked · Unlock
+                </>
+              ) : (
+                <>
+                  <Unlock className="w-3.5 h-3.5" />
+                  Unlocked
+                </>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setGuardEnabled((v) => !v)}
@@ -691,19 +692,68 @@ export default function Keyboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isRynk && (
+            <div className="hidden lg:flex items-center gap-1.5 text-[11px] font-mono opacity-80 pr-2 border-r border-base-300">
+              {backend.info.protocolVersion && (
+                <span>{backend.info.protocolVersion}</span>
+              )}
+              {backend.info.firmwareVersion && (
+                <span>· {backend.info.firmwareVersion}</span>
+              )}
+              {liveStatus.currentLayer !== undefined && (
+                <span className="px-1.5 py-0.5 rounded bg-base-300">
+                  Active L{liveStatus.currentLayer}
+                </span>
+              )}
+              {liveStatus.wpm !== undefined && liveStatus.wpm > 0 && (
+                <span>{liveStatus.wpm} WPM</span>
+              )}
+              {liveStatus.batteryLabel && liveStatus.batteryLabel !== "N/A" && (
+                <span>Bat {liveStatus.batteryLabel}</span>
+              )}
+              {liveStatus.connectionLabel && (
+                <span>{liveStatus.connectionLabel}</span>
+              )}
+            </div>
+          )}
+
           <GitCompare className="w-3.5 h-3.5 opacity-60" />
           <select
             value={compareSnapshotRel}
             onChange={(e) => setCompareSnapshotRel(e.target.value)}
-            className="h-7 px-2 rounded bg-base-100 border border-base-300 text-xs max-w-[240px]"
+            className="h-7 px-2 rounded bg-base-100 border border-base-300 text-xs max-w-[200px]"
           >
             <option value="">Compare against snapshot...</option>
+            {compareSnapshotRel === "__local_file__" && (
+              <option value="__local_file__">Loaded JSON snapshot</option>
+            )}
             {snapshots.map((s) => (
               <option key={s.relPath} value={s.relPath}>
                 {s.relPath}
               </option>
             ))}
           </select>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleLoadSnapshotFile(file);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-base-300 hover:bg-base-100 text-2xs font-medium"
+            title="Load a snapshot JSON file from disk for comparison"
+          >
+            <Upload className="w-3 h-3" />
+            Load JSON
+          </button>
 
           {comparedSnapshot && (
             <span className="px-2 py-0.5 rounded bg-sky-950/50 border border-sky-400/40 text-sky-300 text-2xs font-mono">
@@ -724,9 +774,9 @@ export default function Keyboard({
         </div>
       </div>
 
-      {/* Left Sidebar: Layouts & Layers */}
+      {/* Left Sidebar: Layouts, Layers & Capabilities */}
       <div className="p-2.5 flex flex-col gap-3 bg-base-200 border-r border-base-300 row-span-2 overflow-y-auto">
-        {layouts && (
+        {layouts && layouts.length > 0 && (
           <PhysicalLayoutPicker
             layouts={layouts}
             selectedPhysicalLayoutIndex={selectedPhysicalLayoutIndex}
@@ -739,13 +789,69 @@ export default function Keyboard({
             layers={keymap.layers}
             selectedLayerIndex={selectedLayerIndex}
             onLayerClicked={setSelectedLayerIndex}
-            onLayerMoved={moveLayer}
-            canAdd={(keymap.availableLayers || 0) > 0}
-            canRemove={(keymap.layers?.length || 0) > 1}
-            onAddClicked={addLayer}
-            onRemoveClicked={removeLayer}
-            onLayerNameChanged={changeLayerName}
+            onLayerMoved={caps?.supportsLayerReorder ? moveLayer : undefined}
+            canAdd={Boolean(
+              caps?.supportsLayerAddRemove && (keymap.availableLayers || 0) > 0
+            )}
+            canRemove={Boolean(
+              caps?.supportsLayerAddRemove && (keymap.layers?.length || 0) > 1
+            )}
+            onAddClicked={caps?.supportsLayerAddRemove ? addLayer : undefined}
+            onRemoveClicked={
+              caps?.supportsLayerAddRemove ? removeLayer : undefined
+            }
+            onLayerNameChanged={
+              caps?.supportsLayerRename ? changeLayerName : undefined
+            }
           />
+        )}
+
+        {isRynk && caps && (
+          <div className="p-2 rounded-lg bg-base-300/60 border border-base-content/10 text-[11px] space-y-1">
+            <div className="font-semibold text-xs opacity-90">
+              Rynk Capabilities
+            </div>
+            <div className="font-mono opacity-75">
+              {caps.numLayers}L × {caps.numRows}×{caps.numCols} matrix
+            </div>
+            <div className="flex flex-wrap gap-1 pt-0.5 text-[10px] font-mono">
+              {caps.bulkTransferSupported && (
+                <span className="px-1.5 py-0.5 rounded bg-base-100">bulk</span>
+              )}
+              <span className="px-1.5 py-0.5 rounded bg-base-100">
+                {caps.storageEnabled ? "flash" : "ram-only"}
+              </span>
+              {caps.bleEnabled && (
+                <span className="px-1.5 py-0.5 rounded bg-base-100">ble</span>
+              )}
+              {caps.isSplit && (
+                <span className="px-1.5 py-0.5 rounded bg-base-100">split</span>
+              )}
+              {(caps.maxCombos ?? 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-base-100">
+                  {caps.maxCombos} combos
+                </span>
+              )}
+              {(caps.maxMacros ?? 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-base-100">
+                  {caps.maxMacros} macros
+                </span>
+              )}
+              {(caps.maxMorses ?? 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-base-100">
+                  {caps.maxMorses} morse
+                </span>
+              )}
+              {(caps.maxForks ?? 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-base-100">
+                  {caps.maxForks} forks
+                </span>
+              )}
+            </div>
+            <div className="text-[10px] opacity-60 pt-0.5">
+              Layer count is compile-time fixed in RMK; key writes apply live.
+            </div>
+          </div>
         )}
 
         <div className="mt-auto pt-2 border-t border-base-300 text-2xs space-y-1 opacity-75">
@@ -765,7 +871,7 @@ export default function Keyboard({
       </div>
 
       {/* Main Visual Keymap */}
-      {layouts && keymap && behaviors ? (
+      {layouts && keymap && Object.keys(behaviors).length > 0 ? (
         <div className="vmk-stage-mat p-4 col-start-2 row-start-2 grid items-center justify-center relative min-w-0 min-h-0 overflow-hidden">
           <KeymapComp
             keymap={keymap}
@@ -799,14 +905,35 @@ export default function Keyboard({
           </select>
         </div>
       ) : (
-        <div className="col-start-2 row-start-2 flex items-center justify-center text-sm opacity-70">
-          Waiting for keyboard unlock / keymap data...
+        <div className="col-start-2 row-start-2 flex flex-col items-center justify-center gap-2 text-sm opacity-75 px-4 text-center">
+          {loadError ? (
+            <span className="text-red-400">{loadError}</span>
+          ) : (
+            <span>Waiting for keyboard unlock / keymap data...</span>
+          )}
         </div>
       )}
 
       {/* Bottom Key Binding Editor */}
       <div className="p-3 col-start-2 row-start-3 bg-base-200 border-t border-base-300 overflow-y-auto">
-        {keymap && selectedBinding ? (
+        {keymap && isRynk && selectedRynkAction !== undefined && caps ? (
+          <RynkActionEditor
+            action={selectedRynkAction}
+            layers={keymap.layers.map(({ id, name }, li) => ({
+              id,
+              name: name || `Layer ${li}`,
+            }))}
+            capabilities={caps}
+            deviceLocked={lockStatus.locked}
+            guardEnabled={guardEnabled}
+            keyPosition={selectedKeyPosition}
+            matrixPos={selectedMatrixPos}
+            snapshotBaseline={selectedSnapshotBaseline}
+            onRestoreFromSnapshot={doUpdateBinding}
+            onRequestUnlock={requestUnlock}
+            onActionChanged={doUpdateRynkAction}
+          />
+        ) : keymap && selectedBinding ? (
           <BehaviorBindingPicker
             binding={selectedBinding}
             behaviors={Object.values(behaviors)}
@@ -823,7 +950,8 @@ export default function Keyboard({
           />
         ) : (
           <div className="text-xs opacity-65">
-            Select a key above to edit its binding. Custom firmware behaviors are automatically protected by the Custom Overwrite Guard.
+            Select a key above to edit its binding. Custom firmware behaviors and
+            safety keys are protected by the Custom Overwrite Guard.
           </div>
         )}
       </div>

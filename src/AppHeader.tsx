@@ -12,6 +12,7 @@ import { useModalRef } from "./misc/useModalRef";
 import { LockStateContext } from "./rpc/LockStateContext";
 import { LockState } from "@zmkfirmware/zmk-studio-ts-client/core";
 import { ConnectionContext } from "./rpc/ConnectionContext";
+import { BackendContext } from "./vmk/backends/BackendContext";
 import {
   ChevronDown,
   Undo2,
@@ -26,6 +27,8 @@ import {
   AlertTriangle,
   Sun,
   Moon,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import { Tooltip } from "./misc/Tooltip";
 import { GenericModal } from "./GenericModal";
@@ -50,6 +53,7 @@ export interface AppHeaderProps {
   onRedo?: () => Promise<void>;
   onResetSettings?: () => void | Promise<void>;
   onDisconnect?: () => void | Promise<void>;
+  onLockDevice?: () => void | Promise<void>;
   canUndo?: boolean;
   canRedo?: boolean;
 }
@@ -70,6 +74,7 @@ export const AppHeader = ({
   onDiscard,
   onDisconnect,
   onResetSettings,
+  onLockDevice,
 }: AppHeaderProps) => {
   const [showSettingsReset, setShowSettingsReset] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState("");
@@ -77,26 +82,42 @@ export const AppHeader = ({
 
   const lockState = useContext(LockStateContext);
   const connectionState = useContext(ConnectionContext);
+  const { backend, lockStatus, unsaved: backendUnsaved, requestUnlock } =
+    useContext(BackendContext);
+
+  const isConnected = Boolean(backend || connectionState.conn);
+  const isLocked = backend
+    ? lockStatus.locked
+    : lockState !== LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED;
+
+  const supportsExplicitSave = backend
+    ? backend.capabilities.supportsExplicitSave
+    : true;
+  const supportsDiscardChanges = backend
+    ? backend.capabilities.supportsDiscardChanges
+    : true;
+  const supportsStorageReset = backend
+    ? backend.capabilities.supportsStorageReset
+    : true;
+  const storageEnabled = backend ? backend.capabilities.storageEnabled : true;
 
   useEffect(() => {
-    if (
-      (!connectionState.conn ||
-        lockState != LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED) &&
-      showSettingsReset
-    ) {
+    if ((!isConnected || (backend?.protocol !== "rynk" && isLocked)) && showSettingsReset) {
       setShowSettingsReset(false);
     }
-  }, [lockState, showSettingsReset, connectionState.conn]);
+  }, [isConnected, isLocked, backend?.protocol, showSettingsReset]);
 
   const showSettingsRef = useModalRef(showSettingsReset);
-  const [unsaved, setUnsaved] = useConnectedDeviceData<boolean>(
+  const [legacyUnsaved, setLegacyUnsaved] = useConnectedDeviceData<boolean>(
     { keymap: { checkUnsavedChanges: true } },
     (r) => r.keymap?.checkUnsavedChanges
   );
 
   useSub("rpc_notification.keymap.unsavedChangesStatusChanged", (u) =>
-    setUnsaved(u)
+    setLegacyUnsaved(u)
   );
+
+  const unsaved = backend ? backendUnsaved : Boolean(legacyUnsaved);
 
   const navItems = [
     { label: "Keymap", icon: <KeyboardIcon className="w-3.5 h-3.5" /> },
@@ -120,7 +141,7 @@ export const AppHeader = ({
             VMK Studio
           </div>
           <div className="text-[10px] font-mono text-muted-foreground tracking-wide">
-            TOUCAN 2
+            {backend?.protocol === "rynk" ? "RYNK / RMK" : "TOUCAN 2"}
           </div>
         </div>
       </div>
@@ -145,7 +166,9 @@ export const AppHeader = ({
             <h2 className="text-sm font-semibold">Restore Stock Settings</h2>
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            This erases your stored Studio keymap, custom behavior assignments, BLE pairings, and per-endpoint Ctrl/GUI swap states. It is not needed for firmware updates.
+            {backend?.protocol === "rynk"
+              ? "This sends Rynk StorageReset (Full), erasing stored RMK keymap overrides, macros/combos/morse/forks, and BLE bonds. The keyboard must be unlocked."
+              : "This erases your stored Studio keymap, custom behavior assignments, BLE pairings, and per-endpoint Ctrl/GUI swap states. It is not needed for firmware updates."}
           </p>
           <div className="space-y-1.5">
             <label className="text-xs text-muted-foreground">
@@ -227,22 +250,47 @@ export const AppHeader = ({
             <Button className="flex items-center gap-2 h-8 px-3 rounded-lg bg-surface border border-border text-xs font-medium text-foreground hover:bg-muted transition-colors whitespace-nowrap">
               <span className="w-1.5 h-1.5 rounded-full bg-[#30D158]" />
               {connectedDeviceLabel}
+              {backend && (
+                <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono uppercase text-muted-foreground">
+                  {backend.protocol}
+                </span>
+              )}
               <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
             </Button>
             <Popover>
-              <Menu className="shadow-xl rounded-xl bg-surface border border-border text-foreground text-xs cursor-pointer overflow-hidden p-1 min-w-[180px]">
+              <Menu className="shadow-xl rounded-xl bg-surface border border-border text-foreground text-xs cursor-pointer overflow-hidden p-1 min-w-[200px]">
                 <MenuItem
                   className="px-2.5 py-1.5 rounded-lg hover:bg-muted outline-none"
                   onAction={onDisconnect}
                 >
                   Disconnect
                 </MenuItem>
-                <MenuItem
-                  className="px-2.5 py-1.5 rounded-lg hover:bg-red-500/10 text-red-500 outline-none"
-                  onAction={() => setShowSettingsReset(true)}
-                >
-                  Restore Stock Settings…
-                </MenuItem>
+                {backend?.capabilities.supportsLockPoll && isLocked && (
+                  <MenuItem
+                    className="px-2.5 py-1.5 rounded-lg hover:bg-muted outline-none flex items-center gap-1.5"
+                    onAction={requestUnlock}
+                  >
+                    <Unlock className="w-3.5 h-3.5 text-amber-400" />
+                    Unlock Keyboard…
+                  </MenuItem>
+                )}
+                {backend?.capabilities.supportsRelock && !isLocked && onLockDevice && (
+                  <MenuItem
+                    className="px-2.5 py-1.5 rounded-lg hover:bg-muted outline-none flex items-center gap-1.5"
+                    onAction={onLockDevice}
+                  >
+                    <Lock className="w-3.5 h-3.5 text-muted-foreground" />
+                    Lock Keyboard
+                  </MenuItem>
+                )}
+                {supportsStorageReset && (
+                  <MenuItem
+                    className="px-2.5 py-1.5 rounded-lg hover:bg-red-500/10 text-red-500 outline-none"
+                    onAction={() => setShowSettingsReset(true)}
+                  >
+                    Restore Stock Settings…
+                  </MenuItem>
+                )}
               </Menu>
             </Popover>
           </MenuTrigger>
@@ -281,26 +329,43 @@ export const AppHeader = ({
                 </Button>
               </Tooltip>
             )}
-            <Tooltip label="Save to Keyboard Flash">
-              <Button
-                className={`grid h-8 w-8 place-items-center rounded-lg hover:bg-muted disabled:opacity-35 ${
-                  unsaved ? "text-accent" : ""
-                }`}
-                isDisabled={!unsaved}
-                onPress={onSave}
+            {supportsExplicitSave ? (
+              <>
+                <Tooltip label="Save to Keyboard Flash">
+                  <Button
+                    className={`grid h-8 w-8 place-items-center rounded-lg hover:bg-muted disabled:opacity-35 ${
+                      unsaved ? "text-accent" : ""
+                    }`}
+                    isDisabled={!unsaved}
+                    onPress={onSave}
+                  >
+                    <Save className="w-3.5 h-3.5" aria-label="Save" />
+                  </Button>
+                </Tooltip>
+                {supportsDiscardChanges && (
+                  <Tooltip label="Discard Unsaved Keymap Changes">
+                    <Button
+                      className="grid h-8 w-8 place-items-center rounded-lg hover:bg-muted disabled:opacity-35"
+                      onPress={onDiscard}
+                      isDisabled={!unsaved}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-label="Discard" />
+                    </Button>
+                  </Tooltip>
+                )}
+              </>
+            ) : (
+              <span
+                className="ml-1 px-2 py-1 rounded-md bg-surface border border-border text-[10px] font-mono text-muted-foreground whitespace-nowrap"
+                title={
+                  storageEnabled
+                    ? "Rynk writes persist immediately to keyboard flash storage"
+                    : "Firmware storage is disabled; key edits stay in RAM until reboot"
+                }
               >
-                <Save className="w-3.5 h-3.5" aria-label="Save" />
-              </Button>
-            </Tooltip>
-            <Tooltip label="Discard Unsaved Keymap Changes">
-              <Button
-                className="grid h-8 w-8 place-items-center rounded-lg hover:bg-muted disabled:opacity-35"
-                onPress={onDiscard}
-                isDisabled={!unsaved}
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-label="Discard" />
-              </Button>
-            </Tooltip>
+                {storageEnabled ? "Instant flash save" : "RAM only"}
+              </span>
+            )}
           </div>
         )}
       </div>

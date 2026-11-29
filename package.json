@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "generate-data": "node scripts/generate-release-data.js",
+    "sync-rynk-wasm": "node scripts/sync-rynk-wasm.mjs",
     "dev": "npm run generate-data && vite",
     "build": "npm run generate-data && tsc && vite build",
     "typecheck": "npm run generate-data && tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
