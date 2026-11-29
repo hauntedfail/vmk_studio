@@ -1,0 +1,122 @@
+# Birkin Project Specification (.birkin/config.yaml)
+version: 1
+
+project:
+  name: vmk_studio
+  languages:
+    - typescript
+    - rust
+  exclude_globs:
+    - ".git/**"
+    - "**/.git/**"
+    - "**/node_modules/**"
+    - "**/target/**"
+    - "dist/**"
+    - "src/vmk/rynk/wasm/**"
+    - "**/.birkin/ledger/**"
+
+orientation:
+  entry_docs:
+    - README.md
+  max_entry_doc_lines: 200
+  verify_markdown_links: true
+  required_docs:
+    - README.md
+    - wrangler.jsonc
+  require_committed_spec: true
+  max_review_age_days: 90
+
+architecture:
+  max_file_lines: 1700
+  file_line_exemptions:
+    - "**/__tests__/**"
+    - "**/*.test.ts"
+    - "**/*.test.tsx"
+    - "src/vmk/rynk/wasm/**"
+    - "src/vmk/components/VisualRepoKeymapEditor.tsx"
+  layers: []
+  forbidden_imports:
+    - id: browser-only-modules-no-tauri
+      from_globs:
+        - "src/vmk/rynk/**"
+        - "src/vmk/uf2ConfigCodec.ts"
+        - "src/vmk/components/OfflineUf2ConfigPatcher.tsx"
+        - "src/vmk/components/RynkActionEditor.tsx"
+      forbid_patterns:
+        - "@tauri-apps/*"
+      message: "Browser-only Rynk and offline UF2 modules must not depend on Tauri native APIs."
+      remediation: "Keep browser-only transports, codecs, and UI independent of @tauri-apps/*."
+
+verify:
+  commands:
+    - name: version-sync
+      cmd: "node scripts/check-version-sync.mjs --require-changelog"
+      kind: lint
+      timeout_seconds: 60
+    - name: typecheck
+      cmd: "npm run typecheck"
+      kind: typecheck
+      timeout_seconds: 180
+    - name: lint-vmk
+      cmd: "npm run lint:vmk"
+      kind: lint
+      timeout_seconds: 180
+    - name: test
+      cmd: "npm test"
+      kind: test
+      timeout_seconds: 300
+    - name: build
+      cmd: "npm run build"
+      kind: build
+      timeout_seconds: 180
+    - name: smoke
+      cmd: "node scripts/smoke-preview.mjs"
+      kind: test
+      timeout_seconds: 120
+    - name: rust-fmt
+      cmd: "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check"
+      kind: lint
+      timeout_seconds: 120
+    - name: rust-clippy
+      cmd: "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings"
+      kind: lint
+      timeout_seconds: 300
+    - name: rust-test
+      cmd: "cargo test --manifest-path src-tauri/Cargo.toml --all-targets --all-features"
+      kind: test
+      timeout_seconds: 300
+  check_ci_parity: true
+
+invariants:
+  forbid_secrets: true
+  secret_exempt_globs:
+    - "**/__tests__/**"
+    - "**/*.test.*"
+  english_prose_only: false
+  prose_exempt_globs: []
+  forbid_debug_leftovers: false
+  custom_regex_rules: []
+
+proofs:
+  emit_path: null
+  timeout_seconds: 120
+  memory_limit_mb: 4096
+  require_zero_sorry: true
+  require_standard_axioms_only: true
+  prove_architecture: true
+  state_machines:
+    - id: rynk-write-unlock-gate
+      states: [disconnected, locked, unlocking, unlocked]
+      initial: disconnected
+      terminal: [unlocked]
+      transitions:
+        - { from: disconnected, to: locked, label: connect }
+        - { from: locked, to: unlocking, label: begin_unlock_poll }
+        - { from: unlocking, to: unlocked, label: challenge_satisfied }
+      forbidden_transitions:
+        - { from: disconnected, to: unlocked }
+        - { from: locked, to: unlocked }
+      require_terminal_sink: true
+      require_all_states_reachable: true
+  policies: []
+  lean_projects: []

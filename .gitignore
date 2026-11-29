@@ -25,3 +25,6 @@ src/data
 *.sw?
 
 *storybook.log
+
+# Birkin local receipts/ledger
+.birkin/ledger/
