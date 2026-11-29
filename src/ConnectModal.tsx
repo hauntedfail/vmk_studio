@@ -8,6 +8,7 @@ import { Key, ListBox, ListBoxItem, Selection } from "react-aria-components";
 import { useModalRef } from "./misc/useModalRef";
 import { ExternalLink } from "./misc/ExternalLink";
 import { GenericModal } from "./GenericModal";
+import { toast } from "@/components/ui/toast";
 import type { RynkByteLink } from "./vmk/rynk/loader";
 import {
   RynkUserCancelledError,
@@ -84,7 +85,11 @@ function ZmkDeviceList({
         dev[0]
           .pick_and_connect!.connect(dev[1])
           .then((tr) => onTransportCreated(tr, dev[0].label))
-          .catch((e) => alert(e));
+          .catch((e) =>
+            toast.error("Connection failed", {
+              description: e instanceof Error ? e.message : String(e),
+            })
+          );
       }
     },
     [devices, onTransportCreated]

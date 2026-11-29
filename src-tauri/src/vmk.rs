@@ -932,7 +932,7 @@ pub async fn vmk_start_job(
     let extra_env = vec![
         (
             "PATH".into(),
-            format!("{west_dir}:/opt/homebrew/bin:/usr/local/bin:{cur_path}"),
+            format!("{west_dir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:{cur_path}"),
         ),
         ("ZMK_APP".into(), resolved.zmk_app_path.clone()),
         ("WEST".into(), resolved.west_path.clone()),

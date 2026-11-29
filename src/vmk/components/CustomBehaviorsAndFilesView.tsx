@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { CodeBlock } from "@/components/ui/code-block";
 import { DeleteButton } from "@/components/ui/delete-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import {
   Edit3,
@@ -128,6 +129,7 @@ export const CustomBehaviorsAndFilesView = ({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [diffText, setDiffText] = useState("");
+  const [confirmRevertOpen, setConfirmRevertOpen] = useState(false);
 
   useEffect(() => {
     if (initialFile) {
@@ -240,15 +242,14 @@ export const CustomBehaviorsAndFilesView = ({
     }
   };
 
-  const handleRevert = async () => {
+  const handleRevert = () => {
     if (!firmwareModel) return;
-    if (
-      !window.confirm(
-        `Revert ${selectedRelPath} to git HEAD? Uncommitted changes in this file will be discarded.`
-      )
-    ) {
-      return;
-    }
+    setConfirmRevertOpen(true);
+  };
+
+  const confirmRevert = async () => {
+    setConfirmRevertOpen(false);
+    if (!firmwareModel) return;
     try {
       await revertRepoFile(firmwareModel.repoPath, selectedRelPath);
       await loadFile(selectedRelPath);
@@ -783,6 +784,18 @@ export const CustomBehaviorsAndFilesView = ({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmRevertOpen}
+        title="Revert File to Git HEAD"
+        description={`Revert ${selectedRelPath} to git HEAD? Uncommitted changes in this file will be discarded.`}
+        tone="danger"
+        confirmLabel="Revert File"
+        onConfirm={() => {
+          void confirmRevert();
+        }}
+        onCancel={() => setConfirmRevertOpen(false)}
+      />
     </div>
   );
 };

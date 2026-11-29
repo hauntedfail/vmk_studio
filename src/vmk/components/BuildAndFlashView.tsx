@@ -12,6 +12,7 @@ import {
   startCommandJob,
 } from "../api";
 import { toast } from "@/components/ui/toast";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -52,6 +53,10 @@ export const BuildAndFlashView = ({
     }
   );
   const [activeJob, setActiveJob] = useState<CommandJob | null>(null);
+  const [pendingFlash, setPendingFlash] = useState<{
+    half: "left" | "right";
+    missingCentralMarkers: boolean;
+  } | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
   const refreshRef = useRef(onRefreshStatus);
   refreshRef.current = onRefreshStatus;
@@ -113,7 +118,7 @@ export const BuildAndFlashView = ({
     }
   };
 
-  const handleFlash = async (half: "left" | "right") => {
+  const handleFlash = (half: "left" | "right") => {
     if (!status) return;
     const bl = status.bootloader;
     if (half === "right" && bl.mounted && bl.detectedHalf === "left") {
@@ -122,20 +127,15 @@ export const BuildAndFlashView = ({
       });
       return;
     }
-    if (half === "left" && bl.mounted && bl.detectedHalf === "right_or_other") {
-      const proceed = window.confirm(
-        "WARNING: Mounted XIAO-BOOT does not show central markers. Continue flashing LEFT?"
-      );
-      if (!proceed) return;
-    }
-    const label = half === "left" ? "LEFT (Central + Studio)" : "RIGHT (Peripheral + Trackpad)";
-    const ok = window.confirm(
-      `Start safe single-write flash for ${label}?\n\n` +
-        `• Settings partition & BLE bonds are preserved (no settings_reset).\n` +
-        `• Put the ${half.toUpperCase()} half into XIAO-BOOT bootloader when ready.\n` +
-        `• Do not touch the volume after copy begins.`
-    );
-    if (!ok) return;
+    const missingCentralMarkers =
+      half === "left" && bl.mounted && bl.detectedHalf === "right_or_other";
+    setPendingFlash({ half, missingCentralMarkers });
+  };
+
+  const confirmPendingFlash = async () => {
+    if (!pendingFlash) return;
+    const { half } = pendingFlash;
+    setPendingFlash(null);
     await launchJob(half === "left" ? "flash-left" : "flash-right");
   };
 
@@ -533,6 +533,50 @@ export const BuildAndFlashView = ({
             "Ready. Run a host test, firmware build, or half-guarded flash above."}
         </pre>
       </div>
+
+      <ConfirmDialog
+        open={pendingFlash !== null}
+        title={
+          pendingFlash?.half === "left"
+            ? "Flash Left Half (Central + Studio)"
+            : "Flash Right Half (Peripheral + Trackpad)"
+        }
+        description={
+          pendingFlash && status?.artifacts[pendingFlash.half] ? (
+            <div className="space-y-1">
+              <p>Start safe single-write flash for this half?</p>
+              <p className="font-mono text-[11px] text-foreground/80 truncate">
+                {status.artifacts[pendingFlash.half].name}.uf2 ·{" "}
+                {status.artifacts[pendingFlash.half].sha256?.slice(0, 12)}
+              </p>
+            </div>
+          ) : (
+            "Start safe single-write flash for this half?"
+          )
+        }
+        warning={
+          pendingFlash?.missingCentralMarkers
+            ? "Mounted XIAO-BOOT does not show central (LEFT) markers. Confirm this is the LEFT half before continuing."
+            : undefined
+        }
+        bullets={
+          pendingFlash
+            ? [
+                "Settings partition & BLE bonds are preserved (no settings_reset).",
+                `Put the ${pendingFlash.half.toUpperCase()} half into XIAO-BOOT bootloader when ready.`,
+                "Do not touch the volume after copy begins.",
+              ]
+            : undefined
+        }
+        tone={pendingFlash?.missingCentralMarkers ? "warning" : "default"}
+        confirmLabel={
+          pendingFlash?.half === "left" ? "Start Left Flash" : "Start Right Flash"
+        }
+        onConfirm={() => {
+          void confirmPendingFlash();
+        }}
+        onCancel={() => setPendingFlash(null)}
+      />
     </div>
   );
 };

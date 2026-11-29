@@ -36,6 +36,7 @@ import { BackendContext } from "../vmk/backends/BackendContext";
 import { BackendLockedError } from "../vmk/backends/types";
 import type { KeyAction } from "../vmk/rynk/loader";
 import { RynkActionEditor } from "../vmk/components/RynkActionEditor";
+import { ConfirmDialog, PromptDialog } from "@/components/ui/confirm-dialog";
 import { toast } from "@/components/ui/toast";
 import {
   Camera,
@@ -121,6 +122,10 @@ export default function Keyboard({
   const [selectedKeyPosition, setSelectedKeyPosition] = useState<
     number | undefined
   >(undefined);
+  const [saveSnapshotOpen, setSaveSnapshotOpen] = useState(false);
+  const [confirmRestoreCount, setConfirmRestoreCount] = useState<number | null>(
+    null
+  );
 
   const canReadLive = Boolean(
     backend &&
@@ -393,13 +398,14 @@ export default function Keyboard({
     };
   }, [selectedKeyPosition, comparedSnapshot, keymap, selectedLayerIndex]);
 
-  const handleSaveSnapshot = async () => {
+  const handleSaveSnapshot = () => {
     if (!keymap) return;
-    const note = window.prompt(
-      "Optional note for this live keymap snapshot:",
-      "before-edit"
-    );
-    if (note === null) return;
+    setSaveSnapshotOpen(true);
+  };
+
+  const confirmSaveSnapshot = async (note: string) => {
+    setSaveSnapshotOpen(false);
+    if (!keymap) return;
 
     const behaviorSummaries: StudioSnapshot["behaviors"] = {};
     for (const [idStr, b] of Object.entries(behaviors)) {
@@ -458,16 +464,21 @@ export default function Keyboard({
     }
   };
 
-  const handleRestoreLayerFromSnapshot = async () => {
+  const handleRestoreLayerFromSnapshot = () => {
     if (!keymap || !comparedSnapshot) return;
     const diffsOnLayer = allDiffs.filter(
       (d) => d.layerIndex === selectedLayerIndex && d.baseline
     );
     if (diffsOnLayer.length === 0) return;
-    const ok = window.confirm(
-      `Restore ${diffsOnLayer.length} differing key(s) on layer "${keymap.layers[selectedLayerIndex].name}" from snapshot?`
+    setConfirmRestoreCount(diffsOnLayer.length);
+  };
+
+  const confirmRestoreLayerFromSnapshot = () => {
+    setConfirmRestoreCount(null);
+    if (!keymap || !comparedSnapshot) return;
+    const diffsOnLayer = allDiffs.filter(
+      (d) => d.layerIndex === selectedLayerIndex && d.baseline
     );
-    if (!ok) return;
     for (const d of diffsOnLayer) {
       if (d.baseline) {
         doUpdateBindingAt(selectedLayerIndex, d.keyPosition, d.baseline);
@@ -955,6 +966,33 @@ export default function Keyboard({
           </div>
         )}
       </div>
+
+      <PromptDialog
+        open={saveSnapshotOpen}
+        title="Save Live Keymap Snapshot"
+        description="Optional note for this live keymap snapshot:"
+        defaultValue="before-edit"
+        placeholder="before-edit"
+        confirmLabel="Save Snapshot"
+        onSubmit={(note) => {
+          void confirmSaveSnapshot(note);
+        }}
+        onCancel={() => setSaveSnapshotOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmRestoreCount !== null}
+        title="Restore Layer From Snapshot"
+        description={
+          keymap && confirmRestoreCount !== null
+            ? `Restore ${confirmRestoreCount} differing key(s) on layer "${keymap.layers[selectedLayerIndex]?.name ?? selectedLayerIndex}" from snapshot?`
+            : undefined
+        }
+        tone="warning"
+        confirmLabel="Restore Layer"
+        onConfirm={confirmRestoreLayerFromSnapshot}
+        onCancel={() => setConfirmRestoreCount(null)}
+      />
     </div>
   );
 }
