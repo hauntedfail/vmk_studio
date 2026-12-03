@@ -9,6 +9,13 @@ export interface VmkWorkspacePaths {
   toolsDir: string;
 }
 
+export interface LastFlashInfo {
+  sha256: string;
+  flashedAt?: string;
+  status: string;
+  matchesBuilt: boolean;
+}
+
 export interface BuiltArtifactInfo {
   name: string;
   half: "left" | "right";
@@ -19,6 +26,7 @@ export interface BuiltArtifactInfo {
   expectedSha256?: string;
   checksumMatches?: boolean;
   mtimeIso?: string;
+  lastFlash?: LastFlashInfo;
 }
 
 export interface BootloaderStatus {

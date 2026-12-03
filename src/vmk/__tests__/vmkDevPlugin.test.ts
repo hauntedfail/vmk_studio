@@ -12,6 +12,7 @@ import {
   scanUf2CentralMarkers,
   inspectBootloaderAt,
   inspectArtifact,
+  inspectLastFlash,
   saveSnapshot,
   listSnapshots,
   readFirmwareModel,
@@ -344,5 +345,62 @@ describe("local API over HTTP", () => {
     );
     expect(read.status).toBe(403);
     expect(read.body).not.toContain("from the app");
+  });
+});
+
+describe("inspectLastFlash", () => {
+  it("picks the newest completed receipt and ignores timeout/zero-byte records", async () => {
+    const dir = await makeTempDir("vmk-flash-receipts-");
+    const flashesDir = path.join(dir, "vmk-flashes");
+    await fs.mkdir(flashesDir, { recursive: true });
+
+    const oldSha = "a".repeat(64);
+    const currentSha = "b".repeat(64);
+
+    await fs.writeFile(
+      path.join(flashesDir, "flash-right-2026-12-01T00-00-00Z.json"),
+      JSON.stringify({
+        sha256: oldSha,
+        bytes: 397824,
+        bytes_accepted: 397824,
+        status: "bootloader_restarted",
+        updated_at: "2026-12-01T09:00:00+09:00",
+      })
+    );
+    await fs.writeFile(
+      path.join(flashesDir, "flash-right-2026-12-02T00-00-00Z.json"),
+      JSON.stringify({
+        sha256: currentSha,
+        bytes: 397824,
+        bytes_accepted: 397824,
+        status: "bootloader_restarted",
+        updated_at: "2026-12-02T09:00:00+09:00",
+      })
+    );
+    await fs.writeFile(
+      path.join(flashesDir, "flash-right-2026-12-03T00-00-00Z.json"),
+      JSON.stringify({
+        sha256: "c".repeat(64),
+        bytes: 397824,
+        bytes_accepted: 0,
+        status: "timeout_no_bootloader",
+        updated_at: "2026-12-03T09:00:00+09:00",
+      })
+    );
+
+    const matched = await inspectLastFlash(dir, "right", currentSha);
+    expect(matched).toEqual({
+      sha256: currentSha,
+      flashedAt: "2026-12-02T09:00:00+09:00",
+      status: "bootloader_restarted",
+      matchesBuilt: true,
+    });
+
+    const stale = await inspectLastFlash(dir, "right", "d".repeat(64));
+    expect(stale?.matchesBuilt).toBe(false);
+    expect(stale?.sha256).toBe(currentSha);
+
+    const missingHalf = await inspectLastFlash(dir, "left", currentSha);
+    expect(missingHalf).toBeUndefined();
   });
 });

@@ -248,7 +248,7 @@ export const BuildAndFlashView = ({
 
             <div className="vmk-card rounded-2xl p-4 space-y-1">
               <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
-                <span>USB Bus</span>
+                <span>USB Keyboard</span>
                 <span
                   className={`w-2 h-2 rounded-full ${
                     status?.usbKeyboardConnected ? "bg-[#30D158]" : "bg-muted-foreground/30"
@@ -256,7 +256,7 @@ export const BuildAndFlashView = ({
                 />
               </div>
               <div className="font-semibold text-sm text-foreground">
-                {status?.usbKeyboardConnected ? "Toucan Connected" : "Not on USB Bus"}
+                {status?.usbKeyboardConnected ? "Left Half on USB" : "No Left Half on USB"}
               </div>
               <div className="text-[11px] font-mono text-muted-foreground">
                 zmk:{status?.zmkAppExists ? "ok" : "missing"} · west:
@@ -278,12 +278,12 @@ export const BuildAndFlashView = ({
                   ? status.bootloader.detectedHalf === "left"
                     ? "Mounted: LEFT"
                     : "Mounted: RIGHT"
-                  : "Not Mounted"}
+                  : "Waiting for Reset"}
               </div>
               <div className="text-[11px] text-muted-foreground truncate">
                 {status?.bootloader.mounted
                   ? status.bootloader.boardId || status.bootloader.volumePath
-                  : "Waiting for bootloader"}
+                  : "Double-tap reset on USB to flash"}
               </div>
             </div>
 
@@ -397,13 +397,14 @@ export const BuildAndFlashView = ({
                 </h3>
               </div>
               <span className="text-[11px] font-mono text-muted-foreground">
-                Preserves Studio keymap &amp; BLE bonds · never flashes settings_reset
+                USB bootloader (XIAO-BOOT) · no Live Keymap connection required · preserves keymap &amp; BLE pairings
               </span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               {(["left", "right"] as const).map((half) => {
                 const art = status?.artifacts[half];
+                const lastFlash = art?.lastFlash;
                 const mismatchWarning =
                   status?.bootloader.mounted &&
                   ((half === "right" && status.bootloader.detectedHalf === "left") ||
@@ -416,18 +417,34 @@ export const BuildAndFlashView = ({
                       mismatchWarning ? "border-red-500/70" : "border-border"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-foreground truncate">
-                        {half === "left"
-                          ? "Left Half (Central + Studio)"
-                          : "Right Half (Peripheral + Trackpad)"}
-                      </span>
-                      {art?.checksumMatches && (
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-foreground truncate">
+                          {half === "left" ? "Left Half" : "Right Half"}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {half === "left"
+                            ? "Main keyboard · USB & Bluetooth"
+                            : "Trackpad side · Wireless split"}
+                        </div>
+                      </div>
+                      {art?.exists && lastFlash ? (
+                        lastFlash.matchesBuilt ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#30D158]/15 text-[#30D158] text-[10px] font-mono font-semibold whitespace-nowrap shrink-0">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Up to date
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FC4C01]/15 text-[#FC4C01] text-[10px] font-mono font-semibold whitespace-nowrap shrink-0">
+                            Update available
+                          </span>
+                        )
+                      ) : art?.checksumMatches ? (
                         <span className="inline-flex items-center gap-1 text-[#30D158] text-[11px] font-mono whitespace-nowrap shrink-0">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           SHA-256 OK
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
                     {art?.exists ? (
@@ -435,9 +452,15 @@ export const BuildAndFlashView = ({
                         <div className="truncate text-foreground/85">
                           {art.name}.uf2 · {art.bytes?.toLocaleString()} bytes
                         </div>
-                        <div className="truncate">{art.sha256}</div>
-                        {art.mtimeIso && (
-                          <div>Built {new Date(art.mtimeIso).toLocaleString()}</div>
+                        <div className="truncate">Built {art.sha256?.slice(0, 16)}…</div>
+                        {lastFlash ? (
+                          <div className="truncate">
+                            {lastFlash.matchesBuilt
+                              ? `Flashed ${lastFlash.flashedAt ? new Date(lastFlash.flashedAt).toLocaleString() : lastFlash.sha256.slice(0, 12)}`
+                              : `Installed ${lastFlash.sha256.slice(0, 12)}… · flash to update`}
+                          </div>
+                        ) : (
+                          <div>Not flashed via Studio yet</div>
                         )}
                       </div>
                     ) : (
@@ -536,11 +559,7 @@ export const BuildAndFlashView = ({
 
       <ConfirmDialog
         open={pendingFlash !== null}
-        title={
-          pendingFlash?.half === "left"
-            ? "Flash Left Half (Central + Studio)"
-            : "Flash Right Half (Peripheral + Trackpad)"
-        }
+        title={pendingFlash?.half === "left" ? "Flash Left Half" : "Flash Right Half"}
         description={
           pendingFlash && status?.artifacts[pendingFlash.half] ? (
             <div className="space-y-1">
