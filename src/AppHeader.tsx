@@ -109,7 +109,9 @@ export const AppHeader = ({
   const showSettingsRef = useModalRef(showSettingsReset);
   const [legacyUnsaved, setLegacyUnsaved] = useConnectedDeviceData<boolean>(
     { keymap: { checkUnsavedChanges: true } },
-    (r) => r.keymap?.checkUnsavedChanges
+    (r) => r.keymap?.checkUnsavedChanges,
+    false,
+    !backend
   );
 
   useSub("rpc_notification.keymap.unsavedChangesStatusChanged", (u) =>

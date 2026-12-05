@@ -7,46 +7,71 @@ export function useModalRef(
 ): MutableRefObject<HTMLDialogElement | null> {
   const ref = useRef<HTMLDialogElement | null>(null);
 
-  let reopen = async () => {
-    // We do this in a timeout so it runs after the modal has actually closed.
-    setTimeout(() => ref.current?.showModal());
-  };
-
   useEffect(() => {
-    if (open) {
-      if (ref.current && !ref.current?.open) {
-        ref.current?.showModal();
-        if (allowCancel !== undefined && !allowCancel) {
-          ref.current?.addEventListener("cancel", reopen);
-        }
-      }
-      if (closeOnOutsideClick) {
-        const handleClickOutside = (e: MouseEvent) => {
-          const target = e.target as HTMLDialogElement | null;
-          if (!target) return;
+    const dialog = ref.current;
+    if (!dialog) return;
 
-          const { top, left, width, height } = target.getBoundingClientRect();
-          const clickedInDialog =
-            top <= e.clientY &&
-            e.clientY <= top + height &&
-            left <= e.clientX &&
-            e.clientX <= left + width;
-
-          if (!clickedInDialog) {
-            target.close();
-          }
-        };
-
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => {
-          document.removeEventListener("mousedown", handleClickOutside);
-        };
-      }
-    } else {
-      ref.current?.close();
-      ref.current?.removeEventListener("cancel", reopen);
+    if (!open) {
+      dialog.close();
+      return;
     }
-  }, [open, closeOnOutsideClick]);
+
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+
+    let active = true;
+    const cleanups: Array<() => void> = [
+      () => {
+        active = false;
+      },
+    ];
+
+    if (allowCancel !== undefined && !allowCancel) {
+      const handleCancel = () => {
+        // Reopen in a timeout so it runs after the modal has actually closed.
+        setTimeout(() => {
+          if (active && ref.current && !ref.current.open) {
+            ref.current.showModal();
+          }
+        });
+      };
+
+      dialog.addEventListener("cancel", handleCancel);
+      cleanups.push(() => {
+        dialog.removeEventListener("cancel", handleCancel);
+      });
+    }
+
+    if (closeOnOutsideClick) {
+      const handleClickOutside = (e: MouseEvent) => {
+        const target = e.target as HTMLDialogElement | null;
+        if (!target) return;
+
+        const { top, left, width, height } = target.getBoundingClientRect();
+        const clickedInDialog =
+          top <= e.clientY &&
+          e.clientY <= top + height &&
+          left <= e.clientX &&
+          e.clientX <= left + width;
+
+        if (!clickedInDialog) {
+          target.close();
+        }
+      };
+
+      document.addEventListener("mousedown", handleClickOutside);
+      cleanups.push(() => {
+        document.removeEventListener("mousedown", handleClickOutside);
+      });
+    }
+
+    return () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    };
+  }, [open, closeOnOutsideClick, allowCancel]);
 
   return ref;
 }

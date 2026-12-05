@@ -65,11 +65,16 @@ export const BehaviorBindingPicker = ({
   const [behaviorId, setBehaviorId] = useState(binding.behaviorId);
   const [param1, setParam1] = useState<number | undefined>(binding.param1);
   const [param2, setParam2] = useState<number | undefined>(binding.param2);
+  const [draftTarget, setDraftTarget] = useState<{
+    binding: BehaviorBinding;
+    keyPosition?: number;
+  }>({ binding, keyPosition });
   const [unlockedForEdit, setUnlockedForEdit] = useState(false);
   const [showRawInspector, setShowRawInspector] = useState(false);
   const [rawBehaviorId, setRawBehaviorId] = useState(String(binding.behaviorId));
   const [rawParam1, setRawParam1] = useState(String(binding.param1 >>> 0));
   const [rawParam2, setRawParam2] = useState(String(binding.param2 >>> 0));
+  const [rawError, setRawError] = useState<string | null>(null);
 
   const behaviorMap = useMemo(() => {
     const map: Record<number, GetBehaviorDetailsResponse> = {};
@@ -110,14 +115,22 @@ export const BehaviorBindingPicker = ({
     setBehaviorId(binding.behaviorId);
     setParam1(binding.param1);
     setParam2(binding.param2);
+    setDraftTarget({ binding, keyPosition });
     setRawBehaviorId(String(binding.behaviorId));
     setRawParam1(String(binding.param1 >>> 0));
     setRawParam2(String(binding.param2 >>> 0));
+    setRawError(null);
     setUnlockedForEdit(false);
   }, [binding, keyPosition]);
 
   // Auto-commit valid changes ONLY when not locked by the custom guard and not in raw mode
   useEffect(() => {
+    if (
+      draftTarget.binding !== binding ||
+      draftTarget.keyPosition !== keyPosition
+    ) {
+      return;
+    }
     if (isLocked || showRawInspector) return;
     if (
       binding.behaviorId === behaviorId &&
@@ -145,21 +158,44 @@ export const BehaviorBindingPicker = ({
         param2: (param2 || 0) >>> 0,
       });
     }
-  }, [behaviorId, param1, param2, isLocked, showRawInspector]);
+  }, [
+    behaviorId,
+    param1,
+    param2,
+    isLocked,
+    showRawInspector,
+    draftTarget,
+    binding,
+    keyPosition,
+  ]);
 
-  const parseRawNum = (text: string): number => {
+  const parseRawNum = (text: string): number | null => {
     const trimmed = text.trim();
-    if (/^0x/i.test(trimmed)) return parseInt(trimmed, 16) >>> 0;
-    return parseInt(trimmed, 10) >>> 0;
+    let n: number;
+    if (/^0x[0-9a-f]+$/i.test(trimmed)) {
+      n = Number.parseInt(trimmed, 16);
+    } else if (/^\d+$/.test(trimmed)) {
+      n = Number.parseInt(trimmed, 10);
+    } else {
+      return null;
+    }
+    if (!Number.isSafeInteger(n) || n < 0 || n > 0xffffffff) {
+      return null;
+    }
+    return n >>> 0;
   };
 
   const applyRaw = () => {
     const nextId = parseRawNum(rawBehaviorId);
     const nextP1 = parseRawNum(rawParam1);
     const nextP2 = parseRawNum(rawParam2);
-    if (Number.isNaN(nextId) || Number.isNaN(nextP1) || Number.isNaN(nextP2)) {
+    if (nextId === null || nextP1 === null || nextP2 === null) {
+      setRawError(
+        "Enter valid non-negative integers (decimal or 0xHEX, 0..0xFFFFFFFF)."
+      );
       return;
     }
+    setRawError(null);
     onBindingChanged({ behaviorId: nextId, param1: nextP1, param2: nextP2 });
   };
 
@@ -332,7 +368,10 @@ export const BehaviorBindingPicker = ({
               type="text"
               disabled={isLocked}
               value={rawBehaviorId}
-              onChange={(e) => setRawBehaviorId(e.target.value)}
+              onChange={(e) => {
+                setRawBehaviorId(e.target.value);
+                setRawError(null);
+              }}
               className="h-7 w-24 px-2 font-mono rounded bg-base-100 border border-base-300 disabled:opacity-50"
             />
           </div>
@@ -342,7 +381,10 @@ export const BehaviorBindingPicker = ({
               type="text"
               disabled={isLocked}
               value={rawParam1}
-              onChange={(e) => setRawParam1(e.target.value)}
+              onChange={(e) => {
+                setRawParam1(e.target.value);
+                setRawError(null);
+              }}
               className="h-7 w-36 px-2 font-mono rounded bg-base-100 border border-base-300 disabled:opacity-50"
             />
           </div>
@@ -352,7 +394,10 @@ export const BehaviorBindingPicker = ({
               type="text"
               disabled={isLocked}
               value={rawParam2}
-              onChange={(e) => setRawParam2(e.target.value)}
+              onChange={(e) => {
+                setRawParam2(e.target.value);
+                setRawError(null);
+              }}
               className="h-7 w-36 px-2 font-mono rounded bg-base-100 border border-base-300 disabled:opacity-50"
             />
           </div>
@@ -364,6 +409,11 @@ export const BehaviorBindingPicker = ({
           >
             Apply Raw Binding
           </button>
+          {rawError && (
+            <div role="alert" className="w-full text-red-400">
+              {rawError}
+            </div>
+          )}
         </div>
       ) : (
         metadata && (

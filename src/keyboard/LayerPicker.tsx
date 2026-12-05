@@ -133,7 +133,10 @@ export const LayerPicker = ({
         return;
       }
 
-      onLayerClicked?.(layer_items.findIndex((l) => s.has(l.id)));
+      const idx = layer_items.findIndex((l) => s.has(l.id));
+      if (idx >= 0) {
+        onLayerClicked?.(idx);
+      }
     },
     [onLayerClicked, layer_items]
   );
@@ -150,8 +153,23 @@ export const LayerPicker = ({
     getItems: (keys) =>
       [...keys].map((key) => ({ "text/plain": key.toLocaleString() })),
     onReorder(e) {
-      let startIndex = layer_items.findIndex((l) => e.keys.has(l.id));
-      let endIndex = layer_items.findIndex((l) => l.id === e.target.key);
+      const startIndex = layer_items.findIndex((l) => e.keys.has(l.id));
+      const targetIndex = layer_items.findIndex((l) => l.id === e.target.key);
+      if (startIndex < 0 || targetIndex < 0) {
+        return;
+      }
+
+      let endIndex = targetIndex;
+      if (e.target.dropPosition === "before") {
+        endIndex = startIndex < targetIndex ? targetIndex - 1 : targetIndex;
+      } else if (e.target.dropPosition === "after") {
+        endIndex = startIndex < targetIndex ? targetIndex : targetIndex + 1;
+      }
+      endIndex = Math.max(0, Math.min(layer_items.length - 1, endIndex));
+      if (startIndex === endIndex) {
+        return;
+      }
+
       onLayerMoved?.(startIndex, endIndex);
     },
   });

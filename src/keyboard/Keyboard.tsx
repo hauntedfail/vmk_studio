@@ -206,29 +206,46 @@ export default function Keyboard({
     };
   }, [compareSnapshotRel, backupsDir]);
 
+  const handleBackendWriteError = useCallback(
+    (err: unknown, fallbackMessage: string): never => {
+      if (err instanceof BackendLockedError) {
+        toast.warning(err.message);
+        requestUnlock();
+      } else {
+        toast.error(err instanceof Error ? err.message : fallbackMessage);
+      }
+      throw err;
+    },
+    [requestUnlock]
+  );
+
   const applyPhysicalLayoutSelection = useCallback(
     async (index: number) => {
       if (!backend) return;
-      setSelectedPhysicalLayoutIndex(index);
-      const nextKeymap = await backend.setActivePhysicalLayout(index);
-      if (nextKeymap) {
-        setKeymap(nextKeymap);
-        setRynkRevision((r) => r + 1);
+      try {
+        const nextKeymap = await backend.setActivePhysicalLayout(index);
+        setSelectedPhysicalLayoutIndex(index);
+        if (nextKeymap) {
+          setKeymap(nextKeymap);
+          setRynkRevision((r) => r + 1);
+        }
+      } catch (err) {
+        handleBackendWriteError(err, "Failed to switch physical layout");
       }
     },
-    [backend]
+    [backend, handleBackendWriteError]
   );
 
   const doSelectPhysicalLayout = useCallback(
     (i: number) => {
       const oldLayout = selectedPhysicalLayoutIndex;
       if (i === oldLayout) return;
-      undoRedo?.(async () => {
+      void undoRedo?.(async () => {
         await applyPhysicalLayoutSelection(i);
         return async () => {
           await applyPhysicalLayoutSelection(oldLayout);
         };
-      });
+      })?.catch(() => {});
     },
     [undoRedo, selectedPhysicalLayoutIndex, applyPhysicalLayoutSelection]
   );
@@ -239,7 +256,7 @@ export default function Keyboard({
       const oldBinding = keymap.layers[layerIdx]?.bindings[keyPos];
       if (!oldBinding) return;
 
-      undoRedo?.(async () => {
+      void undoRedo?.(async () => {
         try {
           await backend.setBinding(layerIdx, keyPos, binding);
           setKeymap(
@@ -251,31 +268,27 @@ export default function Keyboard({
           );
           setRynkRevision((r) => r + 1);
         } catch (err) {
-          if (err instanceof BackendLockedError) {
-            toast.warning(err.message);
-            requestUnlock();
-          } else {
-            toast.error(
-              err instanceof Error ? err.message : "Failed to update key binding"
-            );
-          }
-          throw err;
+          handleBackendWriteError(err, "Failed to update key binding");
         }
 
         return async () => {
-          await backend.setBinding(layerIdx, keyPos, oldBinding);
-          setKeymap(
-            produce((draft: Keymap | undefined) => {
-              if (draft?.layers[layerIdx]) {
-                draft.layers[layerIdx].bindings[keyPos] = oldBinding;
-              }
-            })
-          );
-          setRynkRevision((r) => r + 1);
+          try {
+            await backend.setBinding(layerIdx, keyPos, oldBinding);
+            setKeymap(
+              produce((draft: Keymap | undefined) => {
+                if (draft?.layers[layerIdx]) {
+                  draft.layers[layerIdx].bindings[keyPos] = oldBinding;
+                }
+              })
+            );
+            setRynkRevision((r) => r + 1);
+          } catch (err) {
+            handleBackendWriteError(err, "Failed to undo key binding");
+          }
         };
-      });
+      })?.catch(() => {});
     },
-    [backend, keymap, undoRedo, requestUnlock]
+    [backend, keymap, undoRedo, handleBackendWriteError]
   );
 
   const doUpdateRynkActionAt = useCallback(
@@ -284,7 +297,7 @@ export default function Keyboard({
       const oldAction = backend.getRynkAction(layerIdx, keyPos);
       if (oldAction === undefined) return;
 
-      undoRedo?.(async () => {
+      void undoRedo?.(async () => {
         try {
           const projected = await backend.setRynkAction!(layerIdx, keyPos, action);
           setKeymap(
@@ -296,35 +309,31 @@ export default function Keyboard({
           );
           setRynkRevision((r) => r + 1);
         } catch (err) {
-          if (err instanceof BackendLockedError) {
-            toast.warning(err.message);
-            requestUnlock();
-          } else {
-            toast.error(
-              err instanceof Error ? err.message : "Failed to write Rynk key action"
-            );
-          }
-          throw err;
+          handleBackendWriteError(err, "Failed to write Rynk key action");
         }
 
         return async () => {
-          const projectedOld = await backend.setRynkAction!(
-            layerIdx,
-            keyPos,
-            oldAction
-          );
-          setKeymap(
-            produce((draft: Keymap | undefined) => {
-              if (draft?.layers[layerIdx]) {
-                draft.layers[layerIdx].bindings[keyPos] = projectedOld;
-              }
-            })
-          );
-          setRynkRevision((r) => r + 1);
+          try {
+            const projectedOld = await backend.setRynkAction!(
+              layerIdx,
+              keyPos,
+              oldAction
+            );
+            setKeymap(
+              produce((draft: Keymap | undefined) => {
+                if (draft?.layers[layerIdx]) {
+                  draft.layers[layerIdx].bindings[keyPos] = projectedOld;
+                }
+              })
+            );
+            setRynkRevision((r) => r + 1);
+          } catch (err) {
+            handleBackendWriteError(err, "Failed to undo Rynk key action");
+          }
         };
-      });
+      })?.catch(() => {});
     },
-    [backend, keymap, undoRedo, requestUnlock]
+    [backend, keymap, undoRedo, handleBackendWriteError]
   );
 
   const doUpdateBinding = useCallback(
@@ -499,7 +508,7 @@ export default function Keyboard({
     }
     if (entries.length === 0) return;
 
-    undoRedo?.(async () => {
+    void undoRedo?.(async () => {
       const applied: typeof entries = [];
       try {
         for (const entry of entries) {
@@ -545,135 +554,152 @@ export default function Keyboard({
             setRynkRevision((r) => r + 1);
           }
         } catch (err) {
-          if (err instanceof BackendLockedError) {
-            toast.warning(err.message);
-            requestUnlock();
-          } else {
-            toast.error(
-              err instanceof Error
-                ? err.message
-                : "Failed to undo layer restore from snapshot"
-            );
-          }
-          throw err;
+          handleBackendWriteError(
+            err,
+            "Failed to undo layer restore from snapshot"
+          );
         }
       };
-    });
+    })?.catch(() => {});
   };
 
   const moveLayer = useCallback(
     (start: number, end: number) => {
       if (!backend?.moveLayer) return;
       const doMove = async (startIndex: number, destIndex: number) => {
-        const updated = await backend.moveLayer!(startIndex, destIndex);
-        setKeymap(updated);
-        setSelectedLayerIndex(destIndex);
+        try {
+          const updated = await backend.moveLayer!(startIndex, destIndex);
+          setKeymap(updated);
+          setSelectedLayerIndex(destIndex);
+        } catch (err) {
+          handleBackendWriteError(err, "Failed to move layer");
+        }
       };
 
-      undoRedo?.(async () => {
+      void undoRedo?.(async () => {
         await doMove(start, end);
         return () => doMove(end, start);
-      });
+      })?.catch(() => {});
     },
-    [undoRedo, backend]
+    [undoRedo, backend, handleBackendWriteError]
   );
 
   const addLayer = useCallback(() => {
     if (!backend?.addLayer || !backend.removeLayer || !keymap) return;
     async function doAdd(): Promise<number> {
-      const added = await backend!.addLayer!();
-      setKeymap(
-        produce((draft: Keymap | undefined) => {
-          if (!draft) return;
-          draft.layers.splice(added.index, 0, added.layer);
-          draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
-        })
-      );
-      setSelectedLayerIndex(added.index);
-      return added.index;
+      try {
+        const added = await backend!.addLayer!();
+        setKeymap(
+          produce((draft: Keymap | undefined) => {
+            if (!draft) return;
+            draft.layers.splice(added.index, 0, added.layer);
+            draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
+          })
+        );
+        setSelectedLayerIndex(added.index);
+        return added.index;
+      } catch (err) {
+        return handleBackendWriteError(err, "Failed to add layer");
+      }
     }
 
     async function doRemove(layerIndex: number) {
-      await backend!.removeLayer!(layerIndex);
-      setKeymap(
-        produce((draft: Keymap | undefined) => {
-          if (!draft) return;
-          draft.layers.splice(layerIndex, 1);
-          draft.availableLayers = (draft.availableLayers || 0) + 1;
-        })
-      );
+      try {
+        await backend!.removeLayer!(layerIndex);
+        setKeymap(
+          produce((draft: Keymap | undefined) => {
+            if (!draft) return;
+            draft.layers.splice(layerIndex, 1);
+            draft.availableLayers = (draft.availableLayers || 0) + 1;
+          })
+        );
+      } catch (err) {
+        handleBackendWriteError(err, "Failed to remove layer");
+      }
     }
 
-    undoRedo?.(async () => {
+    void undoRedo?.(async () => {
       const index = await doAdd();
       return () => doRemove(index);
-    });
-  }, [backend, undoRedo, keymap]);
+    })?.catch(() => {});
+  }, [backend, undoRedo, keymap, handleBackendWriteError]);
 
   const removeLayer = useCallback(() => {
     if (!backend?.removeLayer || !backend.restoreLayer || !keymap) return;
 
     async function doRemove(layerIndex: number): Promise<void> {
-      await backend!.removeLayer!(layerIndex);
-      const currentLayerCount = keymapRef.current?.layers.length ?? 0;
-      const remainingCount = Math.max(0, currentLayerCount - 1);
-      setKeymap(
-        produce((draft: Keymap | undefined) => {
-          if (!draft) return;
-          draft.layers.splice(layerIndex, 1);
-          draft.availableLayers = (draft.availableLayers || 0) + 1;
-        })
-      );
-      setSelectedLayerIndex((prev) => {
-        const shifted = prev > layerIndex ? prev - 1 : prev;
-        return remainingCount > 0
-          ? Math.min(shifted, remainingCount - 1)
-          : 0;
-      });
+      try {
+        await backend!.removeLayer!(layerIndex);
+        const currentLayerCount = keymapRef.current?.layers.length ?? 0;
+        const remainingCount = Math.max(0, currentLayerCount - 1);
+        setKeymap(
+          produce((draft: Keymap | undefined) => {
+            if (!draft) return;
+            draft.layers.splice(layerIndex, 1);
+            draft.availableLayers = (draft.availableLayers || 0) + 1;
+          })
+        );
+        setSelectedLayerIndex((prev) => {
+          const shifted = prev > layerIndex ? prev - 1 : prev;
+          return remainingCount > 0
+            ? Math.min(shifted, remainingCount - 1)
+            : 0;
+        });
+      } catch (err) {
+        handleBackendWriteError(err, "Failed to remove layer");
+      }
     }
 
     async function doRestore(layerId: number, atIndex: number) {
-      const restored = await backend!.restoreLayer!(layerId, atIndex);
-      setKeymap(
-        produce((draft: Keymap | undefined) => {
-          if (!draft) return;
-          draft.layers.splice(atIndex, 0, restored);
-          draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
-        })
-      );
-      setSelectedLayerIndex(atIndex);
+      try {
+        const restored = await backend!.restoreLayer!(layerId, atIndex);
+        setKeymap(
+          produce((draft: Keymap | undefined) => {
+            if (!draft) return;
+            draft.layers.splice(atIndex, 0, restored);
+            draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
+          })
+        );
+        setSelectedLayerIndex(atIndex);
+      } catch (err) {
+        handleBackendWriteError(err, "Failed to restore layer");
+      }
     }
 
     const index = selectedLayerIndex;
     const layerId = keymap.layers[index].id;
-    undoRedo?.(async () => {
+    void undoRedo?.(async () => {
       await doRemove(index);
       return () => doRestore(layerId, index);
-    });
-  }, [backend, undoRedo, selectedLayerIndex, keymap]);
+    })?.catch(() => {});
+  }, [backend, undoRedo, selectedLayerIndex, keymap, handleBackendWriteError]);
 
   const changeLayerName = useCallback(
     (id: number, oldName: string, newName: string) => {
       if (!backend?.setLayerName) return;
       async function changeName(layerId: number, name: string) {
-        await backend!.setLayerName!(layerId, name);
-        setKeymap(
-          produce((draft: Keymap | undefined) => {
-            if (!draft) return;
-            const layerIndex = draft.layers.findIndex((l: Layer) => l.id === layerId);
-            if (layerIndex >= 0) draft.layers[layerIndex].name = name;
-          })
-        );
+        try {
+          await backend!.setLayerName!(layerId, name);
+          setKeymap(
+            produce((draft: Keymap | undefined) => {
+              if (!draft) return;
+              const layerIndex = draft.layers.findIndex((l: Layer) => l.id === layerId);
+              if (layerIndex >= 0) draft.layers[layerIndex].name = name;
+            })
+          );
+        } catch (err) {
+          handleBackendWriteError(err, "Failed to rename layer");
+        }
       }
 
-      undoRedo?.(async () => {
+      void undoRedo?.(async () => {
         await changeName(id, newName);
         return async () => {
           await changeName(id, oldName);
         };
-      });
+      })?.catch(() => {});
     },
-    [backend, undoRedo]
+    [backend, undoRedo, handleBackendWriteError]
   );
 
   useEffect(() => {

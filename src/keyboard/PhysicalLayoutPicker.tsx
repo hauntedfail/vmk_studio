@@ -34,16 +34,24 @@ export const PhysicalLayoutPicker = ({
 }: PhysicalLayoutPickerProps) => {
   const selectionChanged = useCallback(
     (e: Key) => {
-      onPhysicalLayoutClicked?.(layouts.findIndex((l) => l.name === e));
+      const idx = layouts.findIndex((l) => l.name === e);
+      if (idx >= 0) {
+        onPhysicalLayoutClicked?.(idx);
+      }
     },
     [layouts, onPhysicalLayoutClicked],
   );
+
+  const selectedLayout = layouts[selectedPhysicalLayoutIndex] ?? layouts[0];
+  if (!selectedLayout) {
+    return null;
+  }
 
   return (
     <Select
       onSelectionChange={selectionChanged}
       className="flex flex-col"
-      selectedKey={layouts[selectedPhysicalLayoutIndex].name}
+      selectedKey={selectedLayout.name}
     >
       <Label className="after:content-[':'] text-sm">Layout</Label>
       <Button className="ml-2 p-1 rounded min-w-24 text-left hover:bg-base-300">
@@ -53,7 +61,7 @@ export const PhysicalLayoutPicker = ({
           }}
         </SelectValue>
       </Button>
-      <Popover className="min-w-[var(--trigger-width)] max-h-4 shadow-md text-base-content rounded border-base-content bg-base-100">
+      <Popover className="min-w-[var(--trigger-width)] max-h-[40vh] overflow-auto shadow-md text-base-content rounded border-base-content bg-base-100">
         <ListBox items={layouts}>
           {(l) => (
             <ListBoxItem
@@ -68,7 +76,7 @@ export const PhysicalLayoutPicker = ({
                   hoverZoom={false}
                   positions={l.keys.map(
                     ({ x, y, width, height, r, rx, ry }, i) => ({
-                      id: `${layouts[selectedPhysicalLayoutIndex].name}-${i}`,
+                      id: `${l.name}-${i}`,
                       x: x / 100.0,
                       y: y / 100.0,
                       width: width / 100.0,
