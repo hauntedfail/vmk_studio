@@ -39,7 +39,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
   private readonly conn: RpcConnection;
   private readonly abortController: AbortController;
   private readonly listeners = new Set<BackendEventHandlers>();
-  private keymapCache: Keymap | null = null;
+  private layerIds: number[] = [];
   private disconnected = false;
 
   private constructor(
@@ -194,7 +194,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     });
     const next = resp.keymap?.setActivePhysicalLayout?.ok ?? null;
     if (next) {
-      this.keymapCache = next;
+      this.layerIds = next.layers.map((l) => l.id);
     }
     return next;
   }
@@ -220,7 +220,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     if (!km) {
       throw new Error("ZMK keyboard did not return a keymap");
     }
-    this.keymapCache = km;
+    this.layerIds = km.layers.map((l) => l.id);
     return km;
   }
 
@@ -229,7 +229,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     keyPosition: number,
     binding: BehaviorBinding
   ): Promise<void> {
-    const layerId = this.keymapCache?.layers[layerIndex]?.id ?? layerIndex;
+    const layerId = this.layerIds[layerIndex] ?? layerIndex;
     const resp = await call_rpc(this.conn, {
       keymap: { setLayerBinding: { layerId, keyPosition, binding } },
     });
@@ -239,9 +239,6 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     ) {
       throw new Error(`Failed to set ZMK binding: ${resp.keymap?.setLayerBinding}`);
     }
-    if (this.keymapCache?.layers[layerIndex]) {
-      this.keymapCache.layers[layerIndex].bindings[keyPosition] = binding;
-    }
   }
 
   async addLayer(): Promise<{ index: number; layer: Layer }> {
@@ -250,6 +247,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     if (!ok || !ok.layer) {
       throw new Error(`Failed to add layer: ${resp.keymap?.addLayer?.err}`);
     }
+    this.layerIds.splice(ok.index, 0, ok.layer.id);
     return { index: ok.index, layer: ok.layer };
   }
 
@@ -260,6 +258,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     if (!resp.keymap?.removeLayer?.ok) {
       throw new Error(`Failed to remove layer: ${resp.keymap?.removeLayer?.err}`);
     }
+    this.layerIds.splice(layerIndex, 1);
   }
 
   async restoreLayer(layerId: number, atIndex: number): Promise<Layer> {
@@ -270,6 +269,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     if (!ok) {
       throw new Error(`Failed to restore layer: ${resp.keymap?.restoreLayer?.err}`);
     }
+    this.layerIds.splice(atIndex, 0, ok.id);
     return ok;
   }
 
@@ -281,7 +281,7 @@ export class ZmkFirmwareBackend implements FirmwareBackend {
     if (!ok) {
       throw new Error(`Failed to move layer: ${resp.keymap?.moveLayer?.err}`);
     }
-    this.keymapCache = ok;
+    this.layerIds = ok.layers.map((l) => l.id);
     return ok;
   }
 
