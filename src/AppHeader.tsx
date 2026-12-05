@@ -23,7 +23,6 @@ import {
   Sliders,
   FileCode2,
   Hammer,
-  Plug,
   AlertTriangle,
   Sun,
   Moon,
@@ -47,7 +46,6 @@ export interface AppHeaderProps {
   onChangeTheme: (theme: "dark" | "light") => void;
   dirtyFileCount?: number;
   connectedDeviceLabel?: string;
-  onOpenConnect?: () => void;
   onSave?: () => void | Promise<void>;
   onDiscard?: () => void | Promise<void>;
   onUndo?: () => Promise<void>;
@@ -67,7 +65,6 @@ export const AppHeader = ({
   onChangeTheme,
   dirtyFileCount = 0,
   connectedDeviceLabel,
-  onOpenConnect,
   canRedo,
   canUndo,
   onRedo,
@@ -258,10 +255,12 @@ export const AppHeader = ({
           )}
         </div>
 
-        {connectedDeviceLabel ? (
+        {connectedDeviceLabel && (
           <MenuTrigger>
             <Button className="flex items-center gap-2 h-8 px-3 rounded-lg bg-surface border border-border text-xs font-medium text-foreground hover:bg-muted transition-colors whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#30D158]" />
+              <span className="px-1.5 py-0.5 rounded bg-[#30D158]/15 text-[#30D158] text-[9px] font-mono font-semibold uppercase tracking-wider">
+                Live
+              </span>
               {connectedDeviceLabel}
               {backend && (
                 <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono uppercase text-muted-foreground">
@@ -307,18 +306,9 @@ export const AppHeader = ({
               </Menu>
             </Popover>
           </MenuTrigger>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenConnect}
-            className="flex items-center gap-1.5 h-8 px-3 rounded-lg bg-surface border border-border hover:bg-muted text-xs font-medium text-foreground transition-colors whitespace-nowrap"
-          >
-            <Plug className="w-3.5 h-3.5 text-accent" />
-            Connect
-          </button>
         )}
 
-        {connectedDeviceLabel && (
+        {connectedDeviceLabel && activeTab === "keymap" && (
           <div className="flex items-center gap-0.5 pl-2 border-l border-border">
             {onUndo && (
               <Tooltip label="Undo">

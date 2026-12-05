@@ -35,7 +35,7 @@ import type {
   VmkWorkspacePaths,
   VmkWorkspaceStatus,
 } from "./vmk/types";
-import { VisualRepoKeymapEditor } from "./vmk/components/VisualRepoKeymapEditor";
+import { LiveKeymapGuide } from "./vmk/components/LiveKeymapGuide";
 import {
   FirmwareTunerView,
   type TunerSection,
@@ -57,7 +57,6 @@ import { ZmkFirmwareBackend } from "./vmk/backends/zmkBackend";
 import { RynkFirmwareBackend } from "./vmk/backends/rynkBackend";
 import { getAvailableRynkTransports } from "./vmk/rynk/transports";
 import type { RynkByteLink } from "./vmk/rynk/loader";
-import { HardDrive, Plug, Usb } from "lucide-react";
 
 declare global {
   interface Window {
@@ -140,7 +139,6 @@ function App() {
   const [activeTab, setActiveTab] = useState<VmkTab>("keymap");
   const [tunerInitialSection, setTunerInitialSection] =
     useState<TunerSection>("cg");
-  const [keymapSource, setKeymapSource] = useState<"live" | "repo">("live");
   const [selectedEditorFile, setSelectedEditorFile] = useState<string>(
     "config/toucan.keymap"
   );
@@ -346,7 +344,6 @@ function App() {
         const nextBackend = await ZmkFirmwareBackend.connect(t, transportLabel);
         setShowConnectModal(false);
         setActiveTab("keymap");
-        setKeymapSource("live");
         setBackend(nextBackend);
         toast.success(`Connected to ${nextBackend.info.name} (ZMK Studio)`);
       } catch (err) {
@@ -364,7 +361,6 @@ function App() {
     const nextBackend = await RynkFirmwareBackend.connect(link);
     setShowConnectModal(false);
     setActiveTab("keymap");
-    setKeymapSource("live");
     setBackend(nextBackend);
     toast.success(
       `Connected to ${nextBackend.info.name} (${nextBackend.info.protocolVersion ?? "Rynk"} · ${link.transportLabel})`
@@ -403,10 +399,6 @@ function App() {
     }
   }, [browserOnlyMode, activeTab]);
 
-  const showLiveKeymap = Boolean(
-    backend && (keymapSource === "live" || !firmwareModel)
-  );
-
   return (
     <BackendContext.Provider value={backendCtxValue}>
       <ConnectionContext.Provider value={legacyConn}>
@@ -419,6 +411,7 @@ function App() {
             />
             <ConnectModal
               open={showConnectModal && !backend}
+              browserOnly={browserOnlyMode}
               transports={ZMK_TRANSPORTS}
               onTransportCreated={onConnectZmk}
               rynkTransports={rynkTransports}
@@ -439,7 +432,6 @@ function App() {
                 onChangeTheme={setTheme}
                 dirtyFileCount={workspaceStatus?.dirtyFiles.length ?? 0}
                 connectedDeviceLabel={backend?.info.name}
-                onOpenConnect={() => setShowConnectModal(true)}
                 canUndo={canUndo}
                 canRedo={canRedo}
                 onUndo={undo}
@@ -453,18 +445,15 @@ function App() {
 
               <main className="min-h-0 min-w-0 overflow-hidden bg-background">
                 {activeTab === "keymap" &&
-                  (showLiveKeymap ? (
+                  (backend ? (
                     <Keyboard
-                      deviceName={backend?.info.name}
+                      deviceName={backend.info.name}
                       customBehaviors={firmwareModel?.customBehaviors}
                       firmwareModel={firmwareModel}
                       snapshots={snapshots}
                       backupsDir={workspaceStatus?.paths.backupsDir}
                       reloadToken={reloadToken}
                       onSnapshotSaved={() => refreshWorkspace()}
-                      onSwitchToRepoKeymap={
-                        firmwareModel ? () => setKeymapSource("repo") : undefined
-                      }
                       onSelectHardwareModule={(mod) => {
                         setTunerInitialSection(
                           mod === "lcd" ? "display" : "trackpad"
@@ -472,77 +461,14 @@ function App() {
                         setActiveTab("tuner");
                       }}
                     />
-                  ) : !firmwareModel && !workspaceLoading ? (
-                    <div className="h-full flex items-center justify-center p-6">
-                      <div className="max-w-lg w-full rounded-2xl bg-surface border border-border p-6 space-y-4 text-center shadow-xl">
-                        <div className="mx-auto w-12 h-12 rounded-2xl bg-accent/15 text-accent flex items-center justify-center">
-                          <Usb className="w-6 h-6" />
-                        </div>
-                        <div className="space-y-1.5">
-                          <h1 className="text-lg font-semibold text-foreground">
-                            Connect a Live Keyboard
-                          </h1>
-                          <p className="text-xs text-muted-foreground leading-relaxed">
-                            Edit live keymaps directly in the browser for{" "}
-                            <span className="text-foreground font-medium">
-                              RMK / Rust VMK (Rynk)
-                            </span>{" "}
-                            or{" "}
-                            <span className="text-foreground font-medium">
-                              ZMK Studio
-                            </span>{" "}
-                            keyboards — no local firmware repository required.
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setShowConnectModal(true)}
-                            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-accent text-white text-xs font-semibold hover:opacity-90 transition-opacity"
-                          >
-                            <Plug className="w-4 h-4" />
-                            Connect Keyboard
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTunerInitialSection("uf2");
-                              setActiveTab("tuner");
-                            }}
-                            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-recess border border-border text-foreground text-xs font-semibold hover:bg-muted transition-colors"
-                          >
-                            <HardDrive className="w-4 h-4 text-[#FC4C01]" />
-                            Patch .uf2 Offline
-                          </button>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground">
-                          Supports WebUSB, WebHID (BLE bond), Web Bluetooth, and Web Serial in Chrome/Edge.
-                        </p>
-                      </div>
-                    </div>
                   ) : (
-                    <VisualRepoKeymapEditor
-                      firmwareModel={firmwareModel}
-                      loading={workspaceLoading}
-                      snapshots={snapshots}
-                      backupsDir={workspaceStatus?.paths.backupsDir}
-                      isConnected={Boolean(backend)}
-                      onModelUpdated={(nextModel) => {
-                        setFirmwareModel(nextModel);
-                        void refreshWorkspace();
-                      }}
+                    <LiveKeymapGuide
+                      browserOnly={browserOnlyMode}
+                      workspaceStatus={workspaceStatus}
                       onOpenConnect={() => setShowConnectModal(true)}
-                      onSwitchToLive={() => setKeymapSource("live")}
-                      onEditKeymapFile={() => {
-                        setSelectedEditorFile("config/toucan.keymap");
-                        setActiveTab("files");
-                      }}
-                      onEditRepoFile={(relPath) => {
-                        setSelectedEditorFile(relPath);
-                        setActiveTab("files");
-                      }}
-                      onOpenTunerSection={(sec) => {
-                        setTunerInitialSection(sec);
+                      onOpenBuildAndFlash={() => setActiveTab("build")}
+                      onOpenOfflinePatcher={() => {
+                        setTunerInitialSection("uf2");
                         setActiveTab("tuner");
                       }}
                     />

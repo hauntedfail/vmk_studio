@@ -61,6 +61,15 @@ pub struct VmkWorkspacePaths {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LastFlashInfo {
+    pub sha256: String,
+    pub flashed_at: Option<String>,
+    pub status: String,
+    pub matches_built: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BuiltArtifactInfo {
     pub name: String,
     pub half: String,
@@ -71,6 +80,8 @@ pub struct BuiltArtifactInfo {
     pub expected_sha256: Option<String>,
     pub checksum_matches: Option<bool>,
     pub mtime_iso: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_flash: Option<LastFlashInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -286,10 +297,77 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn inspect_artifact(repo: &Path, name: &str, half: &str) -> BuiltArtifactInfo {
+fn inspect_last_flash(
+    backups_dir: &Path,
+    half: &str,
+    built_sha256: Option<&str>,
+) -> Option<LastFlashInfo> {
+    let flashes_dir = backups_dir.join("vmk-flashes");
+    let entries = fs::read_dir(&flashes_dir).ok()?;
+    let prefix = format!("flash-{half}-");
+    let mut candidates: Vec<String> = entries
+        .flatten()
+        .filter_map(|ent| ent.file_name().to_str().map(|s| s.to_string()))
+        .filter(|name| name.starts_with(&prefix) && name.ends_with(".json"))
+        .collect();
+    candidates.sort_by(|a, b| b.cmp(a));
+
+    for file_name in candidates {
+        let Ok(raw) = fs::read_to_string(flashes_dir.join(&file_name)) else {
+            continue;
+        };
+        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        let sha256 = parsed
+            .get("sha256")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        let status = parsed
+            .get("status")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        let bytes_accepted = parsed
+            .get("bytes_accepted")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let bytes = parsed.get("bytes").and_then(|v| v.as_u64());
+        let ok_status = matches!(status, "toucan_reenumerated" | "bootloader_restarted");
+        if sha256.is_empty()
+            || !ok_status
+            || bytes_accepted == 0
+            || bytes.is_some_and(|total| bytes_accepted < total)
+        {
+            continue;
+        }
+        let flashed_at = parsed
+            .get("updated_at")
+            .and_then(|v| v.as_str())
+            .or_else(|| parsed.get("started_at").and_then(|v| v.as_str()))
+            .map(|s| s.to_string());
+        let matches_built = built_sha256.is_some_and(|b| b == sha256);
+        return Some(LastFlashInfo {
+            sha256: sha256.to_string(),
+            flashed_at,
+            status: status.to_string(),
+            matches_built,
+        });
+    }
+    None
+}
+
+fn inspect_artifact(
+    repo: &Path,
+    name: &str,
+    half: &str,
+    backups_dir: Option<&Path>,
+) -> BuiltArtifactInfo {
     let uf2 = repo.join("dist").join(format!("{name}.uf2"));
     let sha_file = repo.join("dist").join(format!("{name}.uf2.sha256"));
     if !uf2.exists() {
+        let last_flash = backups_dir.and_then(|dir| inspect_last_flash(dir, half, None));
         return BuiltArtifactInfo {
             name: name.into(),
             half: half.into(),
@@ -300,6 +378,7 @@ fn inspect_artifact(repo: &Path, name: &str, half: &str) -> BuiltArtifactInfo {
             expected_sha256: None,
             checksum_matches: None,
             mtime_iso: None,
+            last_flash,
         };
     }
     let meta = fs::metadata(&uf2).ok();
@@ -315,6 +394,7 @@ fn inspect_artifact(repo: &Path, name: &str, half: &str) -> BuiltArtifactInfo {
         (Some(a), Some(b)) => Some(a == b),
         _ => None,
     };
+    let last_flash = backups_dir.and_then(|dir| inspect_last_flash(dir, half, sha256.as_deref()));
 
     BuiltArtifactInfo {
         name: name.into(),
@@ -326,6 +406,7 @@ fn inspect_artifact(repo: &Path, name: &str, half: &str) -> BuiltArtifactInfo {
         expected_sha256,
         checksum_matches,
         mtime_iso,
+        last_flash,
     }
 }
 
@@ -480,8 +561,9 @@ pub async fn vmk_get_workspace_status(
         available_scripts.sort();
     }
 
-    let left = inspect_artifact(&repo, "toucan_left_zg_studio", "left");
-    let right = inspect_artifact(&repo, "toucan_right", "right");
+    let backups_dir = PathBuf::from(&resolved.backups_dir);
+    let left = inspect_artifact(&repo, "toucan_left_zg_studio", "left", Some(&backups_dir));
+    let right = inspect_artifact(&repo, "toucan_right", "right", Some(&backups_dir));
     let bootloader = inspect_bootloader();
     let usb_products = list_usb_products();
     let usb_keyboard_connected = usb_products
@@ -1003,6 +1085,7 @@ pub async fn vmk_start_job(
                     "toucan_right"
                 },
                 if is_left { "left" } else { "right" },
+                None,
             );
             let sha = art
                 .sha256
@@ -1027,7 +1110,7 @@ pub async fn vmk_start_job(
                 wait_sec.to_string(),
             ];
             if !is_left {
-                let left_art = inspect_artifact(&repo, "toucan_left_zg_studio", "left");
+                let left_art = inspect_artifact(&repo, "toucan_left_zg_studio", "left", None);
                 if left_art.exists {
                     args.push("--left-image".into());
                     args.push(left_art.path);
@@ -1277,7 +1360,7 @@ mod tests {
         )
         .unwrap();
 
-        let ok = inspect_artifact(&dir, "toucan_right", "right");
+        let ok = inspect_artifact(&dir, "toucan_right", "right", None);
         assert!(ok.exists);
         assert_eq!(ok.checksum_matches, Some(true));
 
@@ -1286,11 +1369,41 @@ mod tests {
             format!("{}  toucan_right.uf2\n", "0".repeat(64)),
         )
         .unwrap();
-        let bad = inspect_artifact(&dir, "toucan_right", "right");
+        let bad = inspect_artifact(&dir, "toucan_right", "right", None);
         assert_eq!(bad.checksum_matches, Some(false));
 
-        let missing = inspect_artifact(&dir, "toucan_left_zg_studio", "left");
+        let missing = inspect_artifact(&dir, "toucan_left_zg_studio", "left", None);
         assert!(!missing.exists);
+
+        let flashes_dir = dir.join("backups").join("vmk-flashes");
+        fs::create_dir_all(&flashes_dir).unwrap();
+        fs::write(
+            flashes_dir.join("flash-right-2026-12-01T00-00-00Z.json"),
+            format!(
+                r#"{{"sha256":"{}","bytes":21,"bytes_accepted":21,"status":"bootloader_restarted","updated_at":"2026-12-01T09:00:00+09:00"}}"#,
+                "a".repeat(64)
+            ),
+        )
+        .unwrap();
+        fs::write(
+            flashes_dir.join("flash-right-2026-12-02T00-00-00Z.json"),
+            format!(
+                r#"{{"sha256":"{expected}","bytes":21,"bytes_accepted":21,"status":"bootloader_restarted","updated_at":"2026-12-02T09:00:00+09:00"}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            flashes_dir.join("flash-right-2026-12-03T00-00-00Z.json"),
+            r#"{"sha256":"deadbeef","bytes":21,"bytes_accepted":0,"status":"timeout_no_bootloader","updated_at":"2026-12-03T09:00:00+09:00"}"#,
+        )
+        .unwrap();
+
+        let with_receipt =
+            inspect_artifact(&dir, "toucan_right", "right", Some(&dir.join("backups")));
+        let lf = with_receipt.last_flash.expect("expected valid last flash");
+        assert_eq!(lf.sha256, expected);
+        assert!(lf.matches_built);
+        assert_eq!(lf.status, "bootloader_restarted");
 
         let _ = fs::remove_dir_all(&dir);
     }

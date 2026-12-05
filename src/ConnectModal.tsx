@@ -27,6 +27,7 @@ export type TransportFactory = {
 
 export interface ConnectModalProps {
   open?: boolean;
+  browserOnly?: boolean;
   transports: TransportFactory[];
   onTransportCreated: (t: RpcTransport, label?: string) => void;
   rynkTransports?: RynkTransportOption[];
@@ -216,6 +217,7 @@ function ZmkSimplePicker({
 
 export const ConnectModal = ({
   open,
+  browserOnly = false,
   transports,
   onTransportCreated,
   rynkTransports = [],
@@ -269,10 +271,10 @@ export const ConnectModal = ({
             <img src="/vmk.png" alt="VMK Studio" className="h-7 w-7 rounded" />
             <div>
               <h1 className="text-lg font-semibold leading-tight">
-                Connect Keyboard
+                Connect for Live Keymap
               </h1>
               <p className="text-xs opacity-65">
-                Direct browser connection — no local firmware repository required
+                Connect the left (main) half via USB or Bluetooth. Not needed for USB bootloader flashing.
               </p>
             </div>
           </div>
@@ -360,7 +362,7 @@ export const ConnectModal = ({
             <div>
               <h2 className="text-sm font-semibold">ZMK Studio</h2>
               <p className="text-xs opacity-70">
-                Existing ZMK Studio RPC live keymap workflow.
+                Live keymap editing over USB or Bluetooth. Split keyboards show only the left (main) half here.
               </p>
             </div>
             <span className="px-2 py-0.5 rounded bg-base-300 text-[10px] font-mono uppercase opacity-80">
@@ -397,14 +399,16 @@ export const ConnectModal = ({
         {onDismiss && (
           <div className="pt-3 border-t border-base-300 flex items-center justify-between gap-2">
             <span className="text-xs opacity-65">
-              Work offline with snapshots or a local firmware checkout?
+              {browserOnly
+                ? "Need to patch a .uf2 offline? Close this dialog and open UF2 Patcher (Build & Flash requires the desktop app)."
+                : "Flashing firmware? Close this dialog and use Build & Flash directly."}
             </span>
             <button
               type="button"
               onClick={onDismiss}
               className="px-3 py-1.5 rounded bg-base-200 hover:bg-base-300 text-xs font-medium"
             >
-              Continue Offline
+              Cancel
             </button>
           </div>
         )}

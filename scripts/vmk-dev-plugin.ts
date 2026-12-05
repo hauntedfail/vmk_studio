@@ -111,16 +111,81 @@ async function sha256File(p: string): Promise<string> {
   return crypto.createHash("sha256").update(buf).digest("hex");
 }
 
+const SUCCESSFUL_FLASH_STATUSES = new Set([
+  "toucan_reenumerated",
+  "bootloader_restarted",
+]);
+
+export async function inspectLastFlash(
+  backupsDir: string,
+  half: "left" | "right",
+  builtSha256?: string
+): Promise<BuiltArtifactInfo["lastFlash"]> {
+  const flashesDir = path.join(backupsDir, "vmk-flashes");
+  if (!(await fileExists(flashesDir))) {
+    return undefined;
+  }
+  let entries: string[];
+  try {
+    entries = await fsp.readdir(flashesDir);
+  } catch {
+    return undefined;
+  }
+  const prefix = `flash-${half}-`;
+  const candidates = entries
+    .filter((name) => name.startsWith(prefix) && name.endsWith(".json"))
+    .sort((a, b) => b.localeCompare(a));
+
+  for (const fileName of candidates) {
+    try {
+      const raw = await fsp.readFile(path.join(flashesDir, fileName), "utf8");
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const sha256 = typeof parsed.sha256 === "string" ? parsed.sha256.trim() : "";
+      const status = typeof parsed.status === "string" ? parsed.status.trim() : "";
+      const bytesAccepted =
+        typeof parsed.bytes_accepted === "number" ? parsed.bytes_accepted : 0;
+      const bytes = typeof parsed.bytes === "number" ? parsed.bytes : undefined;
+      if (
+        !sha256 ||
+        !SUCCESSFUL_FLASH_STATUSES.has(status) ||
+        bytesAccepted <= 0 ||
+        (bytes !== undefined && bytesAccepted < bytes)
+      ) {
+        continue;
+      }
+      const flashedAt =
+        typeof parsed.updated_at === "string"
+          ? parsed.updated_at
+          : typeof parsed.started_at === "string"
+            ? parsed.started_at
+            : undefined;
+      return {
+        sha256,
+        flashedAt,
+        status,
+        matchesBuilt: Boolean(builtSha256 && sha256 === builtSha256),
+      };
+    } catch {
+      // skip unreadable or malformed receipt
+    }
+  }
+  return undefined;
+}
+
 export async function inspectArtifact(
   repoPath: string,
   name: string,
-  half: "left" | "right"
+  half: "left" | "right",
+  backupsDir?: string
 ): Promise<BuiltArtifactInfo> {
   const uf2Path = path.join(repoPath, "dist", `${name}.uf2`);
   const shaPath = `${uf2Path}.sha256`;
   const exists = await fileExists(uf2Path);
   if (!exists) {
-    return { name, half, path: uf2Path, exists: false };
+    const lastFlash = backupsDir
+      ? await inspectLastFlash(backupsDir, half, undefined)
+      : undefined;
+    return { name, half, path: uf2Path, exists: false, lastFlash };
   }
   const stat = await fsp.stat(uf2Path);
   const sha256 = await sha256File(uf2Path);
@@ -129,6 +194,9 @@ export async function inspectArtifact(
     const raw = (await fsp.readFile(shaPath, "utf8")).trim();
     expectedSha256 = raw.split(/\s+/)[0];
   }
+  const lastFlash = backupsDir
+    ? await inspectLastFlash(backupsDir, half, sha256)
+    : undefined;
   return {
     name,
     half,
@@ -139,6 +207,7 @@ export async function inspectArtifact(
     expectedSha256,
     checksumMatches: expectedSha256 ? expectedSha256 === sha256 : undefined,
     mtimeIso: stat.mtime.toISOString(),
+    lastFlash,
   };
 }
 
@@ -309,8 +378,8 @@ async function getWorkspaceStatus(
   }
 
   const [left, right, bootloader, usbProducts, helper] = await Promise.all([
-    inspectArtifact(paths.firmwareRepoPath, "toucan_left_zg_studio", "left"),
-    inspectArtifact(paths.firmwareRepoPath, "toucan_right", "right"),
+    inspectArtifact(paths.firmwareRepoPath, "toucan_left_zg_studio", "left", paths.backupsDir),
+    inspectArtifact(paths.firmwareRepoPath, "toucan_right", "right", paths.backupsDir),
     inspectBootloader(),
     listUsbProducts(),
     checkHelperStatus(),

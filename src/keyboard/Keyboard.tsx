@@ -99,6 +99,8 @@ export default function Keyboard({
   const [selectedPhysicalLayoutIndex, setSelectedPhysicalLayoutIndex] =
     useState<number>(0);
   const [keymap, setKeymap] = useState<Keymap | undefined>(undefined);
+  const keymapRef = useRef<Keymap | undefined>(keymap);
+  keymapRef.current = keymap;
   const [behaviors, setBehaviors] = useState<BehaviorMap>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [rynkRevision, setRynkRevision] = useState(0);
@@ -475,15 +477,88 @@ export default function Keyboard({
 
   const confirmRestoreLayerFromSnapshot = () => {
     setConfirmRestoreCount(null);
-    if (!keymap || !comparedSnapshot) return;
-    const diffsOnLayer = allDiffs.filter(
-      (d) => d.layerIndex === selectedLayerIndex && d.baseline
-    );
-    for (const d of diffsOnLayer) {
-      if (d.baseline) {
-        doUpdateBindingAt(selectedLayerIndex, d.keyPosition, d.baseline);
-      }
+    if (!keymap || !comparedSnapshot || !backend) return;
+    const layerIdx = selectedLayerIndex;
+    const curLayer = keymap.layers[layerIdx];
+    if (!curLayer) return;
+
+    const entries: Array<{
+      keyPosition: number;
+      previous: BehaviorBinding;
+      next: BehaviorBinding;
+    }> = [];
+    for (const d of allDiffs) {
+      if (d.layerIndex !== layerIdx || !d.baseline) continue;
+      const prevBinding = curLayer.bindings[d.keyPosition];
+      if (!prevBinding) continue;
+      entries.push({
+        keyPosition: d.keyPosition,
+        previous: { ...prevBinding },
+        next: { ...d.baseline },
+      });
     }
+    if (entries.length === 0) return;
+
+    undoRedo?.(async () => {
+      const applied: typeof entries = [];
+      try {
+        for (const entry of entries) {
+          await backend.setBinding(layerIdx, entry.keyPosition, entry.next);
+          applied.push(entry);
+          setKeymap(
+            produce((draft: Keymap | undefined) => {
+              const layer = draft?.layers[layerIdx];
+              if (!layer) return;
+              layer.bindings[entry.keyPosition] = entry.next;
+            })
+          );
+          setRynkRevision((r) => r + 1);
+        }
+      } catch (err) {
+        if (err instanceof BackendLockedError) {
+          toast.warning(err.message);
+          requestUnlock();
+        } else {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : "Failed to restore layer bindings from snapshot"
+          );
+        }
+        if (applied.length === 0) {
+          throw err;
+        }
+      }
+
+      const toRevert = [...applied];
+      return async () => {
+        try {
+          for (const entry of toRevert) {
+            await backend.setBinding(layerIdx, entry.keyPosition, entry.previous);
+            setKeymap(
+              produce((draft: Keymap | undefined) => {
+                const layer = draft?.layers[layerIdx];
+                if (!layer) return;
+                layer.bindings[entry.keyPosition] = entry.previous;
+              })
+            );
+            setRynkRevision((r) => r + 1);
+          }
+        } catch (err) {
+          if (err instanceof BackendLockedError) {
+            toast.warning(err.message);
+            requestUnlock();
+          } else {
+            toast.error(
+              err instanceof Error
+                ? err.message
+                : "Failed to undo layer restore from snapshot"
+            );
+          }
+          throw err;
+        }
+      };
+    });
   };
 
   const moveLayer = useCallback(
@@ -507,15 +582,14 @@ export default function Keyboard({
     if (!backend?.addLayer || !backend.removeLayer || !keymap) return;
     async function doAdd(): Promise<number> {
       const added = await backend!.addLayer!();
-      const newSelection = keymap!.layers.length;
       setKeymap(
         produce((draft: Keymap | undefined) => {
           if (!draft) return;
-          draft.layers.push(added.layer);
+          draft.layers.splice(added.index, 0, added.layer);
           draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
         })
       );
-      setSelectedLayerIndex(newSelection);
+      setSelectedLayerIndex(added.index);
       return added.index;
     }
 
@@ -541,9 +615,8 @@ export default function Keyboard({
 
     async function doRemove(layerIndex: number): Promise<void> {
       await backend!.removeLayer!(layerIndex);
-      if (layerIndex === keymap!.layers.length - 1) {
-        setSelectedLayerIndex(Math.max(0, layerIndex - 1));
-      }
+      const currentLayerCount = keymapRef.current?.layers.length ?? 0;
+      const remainingCount = Math.max(0, currentLayerCount - 1);
       setKeymap(
         produce((draft: Keymap | undefined) => {
           if (!draft) return;
@@ -551,6 +624,12 @@ export default function Keyboard({
           draft.availableLayers = (draft.availableLayers || 0) + 1;
         })
       );
+      setSelectedLayerIndex((prev) => {
+        const shifted = prev > layerIndex ? prev - 1 : prev;
+        return remainingCount > 0
+          ? Math.min(shifted, remainingCount - 1)
+          : 0;
+      });
     }
 
     async function doRestore(layerId: number, atIndex: number) {
@@ -867,15 +946,15 @@ export default function Keyboard({
 
         <div className="mt-auto pt-2 border-t border-base-300 text-2xs space-y-1 opacity-75">
           <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="w-2 h-1 rounded-[1px] bg-emerald-400" />
             Custom firmware behavior
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-400" />
+            <span className="w-2 h-1 rounded-[1px] bg-amber-400" />
             Safety key (Unlock / Boot)
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-sky-400" />
+            <span className="w-2 h-1 rounded-[1px] bg-sky-400" />
             Differs from snapshot
           </div>
         </div>

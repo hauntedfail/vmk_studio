@@ -19,14 +19,24 @@ export const ParameterValuePicker = ({
   if (values.length == 0) {
     return <></>;
   } else if (values.every((v) => v.constant !== undefined)) {
+    const hasSelectedConstant =
+      value !== undefined && values.some((v) => v.constant === value);
     return (
       <div className="flex items-center gap-1.5">
         <select
-          value={value ?? ""}
+          value={hasSelectedConstant ? value : ""}
           disabled={isDisabled}
           className="h-8 px-2 text-sm rounded bg-base-100 border border-base-300 disabled:opacity-50"
-          onChange={(e) => onValueChanged(parseInt(e.target.value, 10))}
+          onChange={(e) => {
+            const parsed = parseInt(e.target.value, 10);
+            onValueChanged(Number.isNaN(parsed) ? undefined : parsed);
+          }}
         >
+          {!hasSelectedConstant && (
+            <option value="" disabled>
+              Select...
+            </option>
+          )}
           {values.map((v) => (
             <option key={v.constant} value={v.constant}>
               {v.name}
@@ -45,9 +55,19 @@ export const ParameterValuePicker = ({
             disabled={isDisabled}
             min={values[0].range.min}
             max={values[0].range.max}
-            value={value ?? 0}
+            value={value ?? ""}
+            placeholder={`${values[0].range.min}–${values[0].range.max}`}
             className="h-8 w-24 px-2 text-sm rounded bg-base-100 border border-base-300 disabled:opacity-50"
-            onChange={(e) => onValueChanged(parseInt(e.target.value, 10))}
+            onChange={(e) => {
+              if (e.target.value === "") {
+                onValueChanged(undefined);
+                return;
+              }
+              const parsed = parseInt(e.target.value, 10);
+              if (!Number.isNaN(parsed)) {
+                onValueChanged(parsed);
+              }
+            }}
           />
         </div>
       );
@@ -65,15 +85,25 @@ export const ParameterValuePicker = ({
         />
       );
     } else if (values[0].layerId) {
+      const hasSelectedLayer =
+        value !== undefined && layers.some((l) => l.id === value);
       return (
         <div className="flex items-center gap-1.5">
           <label className="text-xs font-medium opacity-80">{values[0].name}:</label>
           <select
-            value={value ?? 0}
+            value={hasSelectedLayer ? value : ""}
             disabled={isDisabled}
             className="h-8 px-2 text-sm rounded bg-base-100 border border-base-300 disabled:opacity-50"
-            onChange={(e) => onValueChanged(parseInt(e.target.value, 10))}
+            onChange={(e) => {
+              const parsed = parseInt(e.target.value, 10);
+              onValueChanged(Number.isNaN(parsed) ? undefined : parsed);
+            }}
           >
+            {!hasSelectedLayer && (
+              <option value="" disabled>
+                Select layer...
+              </option>
+            )}
             {layers.map(({ name, id }) => (
               <option key={id} value={id}>
                 {name}

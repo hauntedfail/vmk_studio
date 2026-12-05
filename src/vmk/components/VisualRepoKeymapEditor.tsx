@@ -886,11 +886,11 @@ export const VisualRepoKeymapEditor = ({
 
         <div className="mt-auto pt-3 border-t border-border text-[11px] space-y-1.5 text-muted-foreground">
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#FC4C01]" />
+            <span className="w-2 h-1 rounded-[1px] bg-[#FC4C01]" />
             Custom firmware behavior
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            <span className="w-2 h-1 rounded-[1px] bg-amber-500" />
             Protected safety key
           </div>
         </div>
@@ -1251,7 +1251,7 @@ export const VisualRepoKeymapEditor = ({
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-recess border border-border">
                         <div className="flex items-center gap-2 text-xs">
                           <span
-                            className={`w-2 h-2 rounded-full ${
+                            className={`w-2 h-1 rounded-[1px] shrink-0 ${
                               selectedIsCustom ? "bg-[#FC4C01]" : "bg-amber-500"
                             }`}
                           />
