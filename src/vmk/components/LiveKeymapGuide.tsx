@@ -132,7 +132,7 @@ export const LiveKeymapGuide = ({
               )}
               <span className="text-foreground/90 truncate">
                 {bothUpToDate
-                  ? `Both halves match local build ${workspaceStatus.gitTag || workspaceStatus.gitHead || ""}`.trim()
+                  ? "Both halves match local build"
                   : pendingHalves.length > 0
                     ? `Built firmware ready to flash (${pendingHalves.join(" & ")} half)`
                     : `Local firmware workspace ${workspaceStatus.gitTag || workspaceStatus.gitHead || "ready"}`}

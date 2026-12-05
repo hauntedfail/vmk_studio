@@ -21,6 +21,7 @@ export function useUndoRedo(): [
   const lockedRef = useRef<boolean>(false);
   const inFlightRef = useRef<number>(0);
   const generationRef = useRef<number>(0);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
   const undoStackRef = useRef<Array<[DoCallback, UndoCallback]>>([]);
   const redoStackRef = useRef<Array<DoCallback>>([]);
 
@@ -33,44 +34,69 @@ export function useUndoRedo(): [
     [locked, redoStack]
   );
 
+  const enqueue = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const next = queueRef.current.then(task, task);
+    queueRef.current = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }, []);
+
   const executeDo = useCallback(
-    async (doCb: DoCallback, fromRedo: boolean) => {
+    (getDoCb: () => DoCallback | undefined, fromRedo: boolean) => {
       const gen = generationRef.current;
       inFlightRef.current += 1;
       lockedRef.current = true;
       setLocked(true);
 
-      try {
-        const undoCb = await doCb();
-        if (generationRef.current !== gen) {
-          return;
-        }
+      return enqueue(async () => {
+        try {
+          if (generationRef.current !== gen) {
+            return;
+          }
 
-        undoStackRef.current = [[doCb, undoCb], ...undoStackRef.current];
-        setUndoStack((prev) => [[doCb, undoCb], ...prev]);
+          const doCb = getDoCb();
+          if (!doCb) {
+            return;
+          }
 
-        if (fromRedo) {
-          redoStackRef.current = redoStackRef.current.slice(1);
-          setRedoStack((prev) => prev.slice(1));
-        } else {
-          redoStackRef.current = [];
-          setRedoStack((prev) => (prev.length === 0 ? prev : []));
-        }
-      } finally {
-        if (generationRef.current === gen) {
-          inFlightRef.current = Math.max(0, inFlightRef.current - 1);
-          if (inFlightRef.current === 0) {
-            lockedRef.current = false;
-            setLocked(false);
+          const undoCb = await doCb();
+          if (generationRef.current !== gen) {
+            return;
+          }
+
+          const nextUndo: Array<[DoCallback, UndoCallback]> = [
+            [doCb, undoCb],
+            ...undoStackRef.current,
+          ];
+          undoStackRef.current = nextUndo;
+          setUndoStack(nextUndo);
+
+          if (fromRedo) {
+            const nextRedo = redoStackRef.current.slice(1);
+            redoStackRef.current = nextRedo;
+            setRedoStack(nextRedo);
+          } else {
+            redoStackRef.current = [];
+            setRedoStack((prev) => (prev.length === 0 ? prev : []));
+          }
+        } finally {
+          if (generationRef.current === gen) {
+            inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+            if (inFlightRef.current === 0) {
+              lockedRef.current = false;
+              setLocked(false);
+            }
           }
         }
-      }
+      });
     },
-    []
+    [enqueue]
   );
 
   const doIt = useCallback(
-    (doCb: DoCallback) => executeDo(doCb, false),
+    (doCb: DoCallback) => executeDo(() => doCb, false),
     [executeDo]
   );
 
@@ -84,32 +110,39 @@ export function useUndoRedo(): [
     }
 
     const gen = generationRef.current;
-    const [doCb, undoCb] = undoStackRef.current[0];
-
     inFlightRef.current += 1;
     lockedRef.current = true;
     setLocked(true);
 
-    try {
-      await undoCb();
-      if (generationRef.current !== gen) {
-        return;
-      }
+    return await enqueue(async () => {
+      try {
+        if (generationRef.current !== gen || undoStackRef.current.length === 0) {
+          return;
+        }
 
-      undoStackRef.current = undoStackRef.current.slice(1);
-      redoStackRef.current = [doCb, ...redoStackRef.current];
-      setUndoStack((prev) => prev.slice(1));
-      setRedoStack((prev) => [doCb, ...prev]);
-    } finally {
-      if (generationRef.current === gen) {
-        inFlightRef.current = Math.max(0, inFlightRef.current - 1);
-        if (inFlightRef.current === 0) {
-          lockedRef.current = false;
-          setLocked(false);
+        const [doCb, undoCb] = undoStackRef.current[0];
+        await undoCb();
+        if (generationRef.current !== gen) {
+          return;
+        }
+
+        const nextUndo = undoStackRef.current.slice(1);
+        const nextRedo = [doCb, ...redoStackRef.current];
+        undoStackRef.current = nextUndo;
+        redoStackRef.current = nextRedo;
+        setUndoStack(nextUndo);
+        setRedoStack(nextRedo);
+      } finally {
+        if (generationRef.current === gen) {
+          inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+          if (inFlightRef.current === 0) {
+            lockedRef.current = false;
+            setLocked(false);
+          }
         }
       }
-    }
-  }, []);
+    });
+  }, [enqueue]);
 
   const redo = useCallback(async () => {
     if (lockedRef.current) {
@@ -120,12 +153,12 @@ export function useUndoRedo(): [
       throw new Error("redo invoked with no operations to redo");
     }
 
-    const doCb = redoStackRef.current[0];
-    return await executeDo(doCb, true);
+    return await executeDo(() => redoStackRef.current[0], true);
   }, [executeDo]);
 
   const reset = useCallback(() => {
     generationRef.current += 1;
+    queueRef.current = Promise.resolve();
     inFlightRef.current = 0;
     lockedRef.current = false;
     setLocked(false);

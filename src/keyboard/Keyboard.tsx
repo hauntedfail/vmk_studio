@@ -505,30 +505,16 @@ export default function Keyboard({
         for (const entry of entries) {
           await backend.setBinding(layerIdx, entry.keyPosition, entry.next);
           applied.push(entry);
-        }
-        setKeymap(
-          produce((draft: Keymap | undefined) => {
-            const layer = draft?.layers[layerIdx];
-            if (!layer) return;
-            for (const entry of entries) {
-              layer.bindings[entry.keyPosition] = entry.next;
-            }
-          })
-        );
-        setRynkRevision((r) => r + 1);
-      } catch (err) {
-        if (applied.length > 0) {
           setKeymap(
             produce((draft: Keymap | undefined) => {
               const layer = draft?.layers[layerIdx];
               if (!layer) return;
-              for (const entry of applied) {
-                layer.bindings[entry.keyPosition] = entry.next;
-              }
+              layer.bindings[entry.keyPosition] = entry.next;
             })
           );
           setRynkRevision((r) => r + 1);
         }
+      } catch (err) {
         if (err instanceof BackendLockedError) {
           toast.warning(err.message);
           requestUnlock();
@@ -539,39 +525,26 @@ export default function Keyboard({
               : "Failed to restore layer bindings from snapshot"
           );
         }
-        throw err;
+        if (applied.length === 0) {
+          throw err;
+        }
       }
 
+      const toRevert = [...applied];
       return async () => {
-        const restored: typeof entries = [];
         try {
-          for (const entry of entries) {
+          for (const entry of toRevert) {
             await backend.setBinding(layerIdx, entry.keyPosition, entry.previous);
-            restored.push(entry);
-          }
-          setKeymap(
-            produce((draft: Keymap | undefined) => {
-              const layer = draft?.layers[layerIdx];
-              if (!layer) return;
-              for (const entry of entries) {
-                layer.bindings[entry.keyPosition] = entry.previous;
-              }
-            })
-          );
-          setRynkRevision((r) => r + 1);
-        } catch (err) {
-          if (restored.length > 0) {
             setKeymap(
               produce((draft: Keymap | undefined) => {
                 const layer = draft?.layers[layerIdx];
                 if (!layer) return;
-                for (const entry of restored) {
-                  layer.bindings[entry.keyPosition] = entry.previous;
-                }
+                layer.bindings[entry.keyPosition] = entry.previous;
               })
             );
             setRynkRevision((r) => r + 1);
           }
+        } catch (err) {
           if (err instanceof BackendLockedError) {
             toast.warning(err.message);
             requestUnlock();
@@ -612,7 +585,7 @@ export default function Keyboard({
       setKeymap(
         produce((draft: Keymap | undefined) => {
           if (!draft) return;
-          draft.layers.push(added.layer);
+          draft.layers.splice(added.index, 0, added.layer);
           draft.availableLayers = Math.max(0, (draft.availableLayers || 0) - 1);
         })
       );

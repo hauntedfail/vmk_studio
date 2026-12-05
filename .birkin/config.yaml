@@ -107,7 +107,7 @@ invariants:
         - "**/__tests__/**"
         - "**/*.test.*"
         - "src/vmk/rynk/wasm/**"
-      pattern: "(?:\\bwindow\\.(?:confirm|alert|prompt)\\b|(?:^|[^.\\w])(?:confirm|alert|prompt)\\s*\\()"
+      pattern: "(?:\\b(?:window|globalThis|self)\\.(?:confirm|alert|prompt)\\b|(?:^|[^.\\w])(?:confirm|alert|prompt)\\s*\\()"
       severity: error
       message: "Native browser dialogs (window.confirm, window.alert, window.prompt) silently return false or fail in Tauri WKWebView."
       remediation: "Replace window.confirm/alert/prompt with an in-app confirmation state or modal component."

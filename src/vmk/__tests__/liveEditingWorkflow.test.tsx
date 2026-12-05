@@ -82,6 +82,7 @@ import { UndoRedoContext, useUndoRedo, type DoCallback } from "../../undoRedo";
 import { Toaster, toast } from "@/components/ui/toast";
 import { BackendContext } from "../backends/BackendContext";
 import { ZmkFirmwareBackend } from "../backends/zmkBackend";
+import type { StudioSnapshot } from "../types";
 
 const KEY_PRESS_BEHAVIOR: GetBehaviorDetailsResponse = {
   id: 1,
@@ -236,6 +237,41 @@ beforeAll(() => {
       if (!this.hasAttribute("open")) return;
       this.removeAttribute("open");
       this.dispatchEvent(new Event("close"));
+    };
+  }
+
+  if (typeof Element !== "undefined") {
+    Element.prototype.animate = function animate(): Animation {
+      const anim: Record<string, unknown> = {
+        cancel() {},
+        finish() {},
+        pause() {},
+        play() {},
+        reverse() {},
+        persist() {},
+        commitStyles() {},
+        updatePlaybackRate() {},
+        addEventListener() {},
+        removeEventListener() {},
+        dispatchEvent() {
+          return false;
+        },
+        currentTime: 0,
+        startTime: 0,
+        playbackRate: 1,
+        playState: "finished",
+        pending: false,
+        replaceState: "active",
+        id: "",
+        effect: null,
+        timeline: null,
+        onfinish: null,
+        oncancel: null,
+        onremove: null,
+      };
+      anim.ready = Promise.resolve(anim);
+      anim.finished = Promise.resolve(anim);
+      return anim as unknown as Animation;
     };
   }
 });
@@ -745,5 +781,492 @@ describe("Live editing real-DOM workflows", () => {
     });
 
     expect(screen.queryByText(/use Build & Flash directly/i)).toBeNull();
+  });
+
+  it("serializes doIt behind a pending undo and clears redo history cleanly", async () => {
+    let api: {
+      doIt: (dc: DoCallback) => Promise<void>;
+      undo: () => Promise<void>;
+      redo: () => Promise<void>;
+    } | null = null;
+
+    function SerializedUndoHarness() {
+      const [doIt, undo, redo, canUndo, canRedo] = useUndoRedo();
+      api = { doIt, undo, redo };
+      return (
+        <div>
+          <span data-testid="can-undo">{String(canUndo)}</span>
+          <span data-testid="can-redo">{String(canRedo)}</span>
+        </div>
+      );
+    }
+
+    render(<SerializedUndoHarness />);
+
+    const events: string[] = [];
+    let markUndoAStarted: () => void = () => {};
+    const undoAStarted = new Promise<void>((resolve) => {
+      markUndoAStarted = resolve;
+    });
+    let releaseUndoA: () => void = () => {};
+    const undoAGate = new Promise<void>((resolve) => {
+      releaseUndoA = resolve;
+    });
+
+    await api!.doIt(async () => {
+      events.push("doA");
+      return async () => {
+        events.push("undoA-start");
+        markUndoAStarted();
+        await undoAGate;
+        events.push("undoA-end");
+      };
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("can-undo").textContent).toBe("true");
+      expect(screen.getByTestId("can-redo").textContent).toBe("false");
+    });
+
+    // Start slow undo for edit A and wait until undoA is actively pending.
+    const undoPromise = api!.undo();
+    await undoAStarted;
+    expect(events).toEqual(["doA", "undoA-start"]);
+
+    // Queue edit B while undoA is still pending; B must wait for undoA to finish.
+    const doBPromise = api!.doIt(async () => {
+      events.push("doB");
+      return async () => {
+        events.push("undoB");
+      };
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(events).toEqual(["doA", "undoA-start"]);
+
+    releaseUndoA();
+    await Promise.all([undoPromise, doBPromise]);
+
+    expect(events).toEqual(["doA", "undoA-start", "undoA-end", "doB"]);
+    await waitFor(() => {
+      expect(screen.getByTestId("can-undo").textContent).toBe("true");
+      expect(screen.getByTestId("can-redo").textContent).toBe("false");
+    });
+
+    // Next undo must revert B (not A) and move B to the redo stack.
+    await api!.undo();
+    expect(events).toEqual(["doA", "undoA-start", "undoA-end", "doB", "undoB"]);
+    await waitFor(() => {
+      expect(screen.getByTestId("can-undo").textContent).toBe("false");
+      expect(screen.getByTestId("can-redo").textContent).toBe("true");
+    });
+  });
+
+  it("inserts an added layer at its returned index and routes key edits to its layerId", async () => {
+    const behaviorsById: Record<number, GetBehaviorDetailsResponse> = {
+      1: KEY_PRESS_BEHAVIOR,
+      4: TRANSPARENT_BEHAVIOR,
+    };
+    const physicalLayout = makePhysicalLayout(16);
+    const initialKeymap: Keymap = {
+      layers: [makeLayer(10, "BASE"), makeLayer(20, "NAV")],
+      availableLayers: 8,
+      maxLayerNameLength: 16,
+    };
+
+    rpcMocks.create_rpc_connection.mockResolvedValueOnce(makeMockConnection());
+    rpcMocks.call_rpc.mockImplementation(
+      async (_conn: RpcConnection, req: Request) => {
+        if (req.core?.getDeviceInfo) {
+          return {
+            core: {
+              getDeviceInfo: {
+                name: "Mock ZMK Board",
+                serialNumber: new Uint8Array([0x01, 0x02, 0x03, 0x04]),
+              },
+            },
+          };
+        }
+        if (req.keymap?.getPhysicalLayouts) {
+          return {
+            keymap: {
+              getPhysicalLayouts: {
+                activeLayoutIndex: 0,
+                layouts: [physicalLayout],
+              },
+            },
+          };
+        }
+        if (req.behaviors?.listAllBehaviors) {
+          return {
+            behaviors: {
+              listAllBehaviors: {
+                behaviors: [1, 4],
+              },
+            },
+          };
+        }
+        if (req.behaviors?.getBehaviorDetails) {
+          const id = req.behaviors.getBehaviorDetails.behaviorId;
+          return {
+            behaviors: {
+              getBehaviorDetails: behaviorsById[id],
+            },
+          };
+        }
+        if (req.keymap?.getKeymap) {
+          return {
+            keymap: {
+              getKeymap: initialKeymap,
+            },
+          };
+        }
+        if (req.keymap?.addLayer) {
+          return {
+            keymap: {
+              addLayer: {
+                ok: {
+                  index: 0,
+                  layer: makeLayer(30, "PREPENDED"),
+                },
+              },
+            },
+          };
+        }
+        if (req.keymap?.setLayerBinding) {
+          return {
+            keymap: {
+              setLayerBinding: SetLayerBindingResponse.SET_LAYER_BINDING_RESP_OK,
+            },
+          };
+        }
+        throw new Error(`Unexpected RPC request: ${JSON.stringify(req)}`);
+      }
+    );
+
+    const backend = await ZmkFirmwareBackend.connect(makeMockTransport(), "USB");
+    activeBackends.push(backend);
+
+    function AddLayerHarness() {
+      const [doIt] = useUndoRedo();
+      return (
+        <BackendContext.Provider
+          value={{
+            backend,
+            lockStatus: { locked: false, unlocking: false },
+            unsaved: false,
+            liveStatus: {},
+            requestUnlock: () => {},
+          }}
+        >
+          <UndoRedoContext.Provider value={doIt}>
+            <Keyboard deviceName={backend.info.name} />
+          </UndoRedoContext.Provider>
+        </BackendContext.Provider>
+      );
+    }
+
+    const { container } = render(<AddLayerHarness />);
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('button[title^="Key #0:"]')
+      ).not.toBeNull();
+    });
+
+    const layerList = screen.getByRole("listbox", { name: "Keymap Layer" });
+    expect(
+      within(layerList)
+        .getAllByRole("option")
+        .map((el) => el.textContent?.trim())
+    ).toEqual(["BASE", "NAV"]);
+
+    const layerHeaderButtons =
+      screen.getByText("Layers").parentElement?.querySelectorAll("button") ??
+      [];
+    expect(layerHeaderButtons.length).toBeGreaterThanOrEqual(2);
+    const addLayerButton = layerHeaderButtons[
+      layerHeaderButtons.length - 1
+    ] as HTMLButtonElement;
+    expect(addLayerButton.disabled).toBe(false);
+    fireEvent.click(addLayerButton);
+
+    await waitFor(() => {
+      const options = within(layerList).getAllByRole("option");
+      expect(options.map((el) => el.textContent?.trim())).toEqual([
+        "PREPENDED",
+        "BASE",
+        "NAV",
+      ]);
+      expect(options[0].getAttribute("aria-selected")).toBe("true");
+    });
+
+    // Editing key 0 on newly selected layer 0 must target layerId 30.
+    const key0Button = container.querySelector<HTMLButtonElement>(
+      'button[title^="Key #0:"]'
+    );
+    expect(key0Button).not.toBeNull();
+    fireEvent.click(key0Button!);
+
+    await waitFor(() => {
+      expect(screen.getByText("Pos #0")).toBeTruthy();
+    });
+
+    const editorContainer = screen.getByText("Pos #0").closest(".flex-col");
+    expect(editorContainer).not.toBeNull();
+
+    const behaviorSelect = editorContainer!.querySelector(
+      "select"
+    ) as HTMLSelectElement | null;
+    expect(behaviorSelect).not.toBeNull();
+    fireEvent.change(behaviorSelect!, { target: { value: "4" } });
+
+    await waitFor(() => {
+      expect(rpcMocks.call_rpc).toHaveBeenCalledWith(
+        backend.getRpcConnection(),
+        {
+          keymap: {
+            setLayerBinding: {
+              layerId: 30,
+              keyPosition: 0,
+              binding: { behaviorId: 4, param1: 0, param2: 0 },
+            },
+          },
+        }
+      );
+    });
+  });
+
+  it("keeps partially applied snapshot restores undoable when a later key fails", async () => {
+    const behaviorsById: Record<number, GetBehaviorDetailsResponse> = {
+      1: KEY_PRESS_BEHAVIOR,
+    };
+    const physicalLayout = makePhysicalLayout(16);
+    const initialLayer = makeLayer(10, "BASE");
+    const initialKeymap: Keymap = {
+      layers: [initialLayer],
+      availableLayers: 8,
+      maxLayerNameLength: 16,
+    };
+
+    const setBindingCalls: Array<{
+      layerId: number;
+      keyPosition: number;
+      binding: BehaviorBinding;
+    }> = [];
+
+    rpcMocks.create_rpc_connection.mockResolvedValueOnce(makeMockConnection());
+    rpcMocks.call_rpc.mockImplementation(
+      async (_conn: RpcConnection, req: Request) => {
+        if (req.core?.getDeviceInfo) {
+          return {
+            core: {
+              getDeviceInfo: {
+                name: "Mock ZMK Board",
+                serialNumber: new Uint8Array([0x01, 0x02, 0x03, 0x04]),
+              },
+            },
+          };
+        }
+        if (req.keymap?.getPhysicalLayouts) {
+          return {
+            keymap: {
+              getPhysicalLayouts: {
+                activeLayoutIndex: 0,
+                layouts: [physicalLayout],
+              },
+            },
+          };
+        }
+        if (req.behaviors?.listAllBehaviors) {
+          return {
+            behaviors: {
+              listAllBehaviors: {
+                behaviors: [1],
+              },
+            },
+          };
+        }
+        if (req.behaviors?.getBehaviorDetails) {
+          const id = req.behaviors.getBehaviorDetails.behaviorId;
+          return {
+            behaviors: {
+              getBehaviorDetails: behaviorsById[id],
+            },
+          };
+        }
+        if (req.keymap?.getKeymap) {
+          return {
+            keymap: {
+              getKeymap: initialKeymap,
+            },
+          };
+        }
+        if (req.keymap?.setLayerBinding) {
+          const { layerId, keyPosition, binding } = req.keymap.setLayerBinding;
+          if (!binding) {
+            throw new Error("Missing binding in setLayerBinding request");
+          }
+          setBindingCalls.push({
+            layerId,
+            keyPosition,
+            binding: { ...binding },
+          });
+          if (keyPosition === 1 && binding.param1 === 0x070007) {
+            return {
+              keymap: {
+                setLayerBinding:
+                  SetLayerBindingResponse.SET_LAYER_BINDING_RESP_INVALID_PARAMETERS,
+              },
+            };
+          }
+          return {
+            keymap: {
+              setLayerBinding: SetLayerBindingResponse.SET_LAYER_BINDING_RESP_OK,
+            },
+          };
+        }
+        throw new Error(`Unexpected RPC request: ${JSON.stringify(req)}`);
+      }
+    );
+
+    const toastErrorSpy = vi.spyOn(toast, "error");
+    const backend = await ZmkFirmwareBackend.connect(makeMockTransport(), "USB");
+    activeBackends.push(backend);
+
+    function SnapshotRestoreHarness() {
+      const [doIt, undo, , canUndo] = useUndoRedo();
+      return (
+        <BackendContext.Provider
+          value={{
+            backend,
+            lockStatus: { locked: false, unlocking: false },
+            unsaved: false,
+            liveStatus: {},
+            requestUnlock: () => {},
+          }}
+        >
+          <UndoRedoContext.Provider value={doIt}>
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={() => {
+                void undo();
+              }}
+            >
+              Undo
+            </button>
+            <Toaster position="bottom-right" />
+            <Keyboard deviceName={backend.info.name} />
+          </UndoRedoContext.Provider>
+        </BackendContext.Provider>
+      );
+    }
+
+    const { container } = render(<SnapshotRestoreHarness />);
+
+    await waitFor(() => {
+      expect(
+        container.querySelector('button[title^="Key #0:"]')
+      ).not.toBeNull();
+    });
+
+    const snapshot: StudioSnapshot = {
+      device: "Mock ZMK Board",
+      saved_at: "2026-12-05T00:00:00.000Z",
+      behavior_ids: [1],
+      behaviors: {
+        1: {
+          id: KEY_PRESS_BEHAVIOR.id,
+          displayName: KEY_PRESS_BEHAVIOR.displayName,
+          metadata: KEY_PRESS_BEHAVIOR.metadata,
+        },
+      },
+      layers: [
+        {
+          id: 10,
+          name: "BASE",
+          bindings: initialLayer.bindings.map((b, i) => ({
+            behavior_id: b.behaviorId,
+            param1: i === 0 ? 0x070006 : i === 1 ? 0x070007 : b.param1,
+            param2: b.param2,
+          })),
+        },
+      ],
+    };
+
+    const snapshotJson = JSON.stringify(snapshot);
+    const snapshotFile = new File([snapshotJson], "snap.json", {
+      type: "application/json",
+    });
+    Object.defineProperty(snapshotFile, "text", {
+      value: async () => snapshotJson,
+    });
+
+    const fileInput = container.querySelector<HTMLInputElement>(
+      'input[type="file"][accept="application/json,.json"]'
+    );
+    expect(fileInput).not.toBeNull();
+    fireEvent.change(fileInput!, {
+      target: { files: [snapshotFile] },
+    });
+
+    const restoreButton = await screen.findByRole("button", {
+      name: /Restore Layer \(2\)/i,
+    });
+    fireEvent.click(restoreButton);
+
+    const dialog = await screen.findByRole("dialog");
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "Restore Layer",
+    });
+    fireEvent.click(confirmButton);
+
+    const undoButton = screen.getByRole("button", {
+      name: "Undo",
+    }) as HTMLButtonElement;
+
+    await waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalled();
+      expect(undoButton.disabled).toBe(false);
+    });
+
+    // Key 0 applied (C / 0x70006), while Key 1 failed and stayed unchanged (B / 0x70005).
+    const key0AfterRestore = container.querySelector<HTMLButtonElement>(
+      'button[title^="Key #0:"]'
+    );
+    const key1AfterRestore = container.querySelector<HTMLButtonElement>(
+      'button[title^="Key #1:"]'
+    );
+    expect(key0AfterRestore?.title).toContain("0x70006");
+    expect(key0AfterRestore?.textContent).toContain("C");
+    expect(key1AfterRestore?.title).toContain("0x70005");
+    expect(key1AfterRestore?.textContent).toContain("B");
+
+    // Clicking Undo must revert only key 0 back to its original binding (A / 0x70004).
+    const callsBeforeUndo = setBindingCalls.length;
+    fireEvent.click(undoButton);
+
+    await waitFor(() => {
+      expect(setBindingCalls.length).toBe(callsBeforeUndo + 1);
+      expect(undoButton.disabled).toBe(true);
+    });
+
+    expect(setBindingCalls.slice(callsBeforeUndo)).toEqual([
+      {
+        layerId: 10,
+        keyPosition: 0,
+        binding: { behaviorId: 1, param1: 0x070004, param2: 0 },
+      },
+    ]);
+
+    await waitFor(() => {
+      const key0AfterUndo = container.querySelector<HTMLButtonElement>(
+        'button[title^="Key #0:"]'
+      );
+      expect(key0AfterUndo?.title).toContain("0x70004");
+      expect(key0AfterUndo?.textContent).toContain("A");
+    });
   });
 });
