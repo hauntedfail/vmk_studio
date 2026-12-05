@@ -258,7 +258,9 @@ export const AppHeader = ({
         {connectedDeviceLabel && (
           <MenuTrigger>
             <Button className="flex items-center gap-2 h-8 px-3 rounded-lg bg-surface border border-border text-xs font-medium text-foreground hover:bg-muted transition-colors whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#30D158]" />
+              <span className="px-1.5 py-0.5 rounded bg-[#30D158]/15 text-[#30D158] text-[9px] font-mono font-semibold uppercase tracking-wider">
+                Live
+              </span>
               {connectedDeviceLabel}
               {backend && (
                 <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono uppercase text-muted-foreground">

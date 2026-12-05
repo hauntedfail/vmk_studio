@@ -72,10 +72,10 @@ export const Key = ({
       }}
       onClick={onClick}
     >
-      {/* Subtle 5px hardware-style indicator dot */}
+      {/* Subtle hardware-style corner tick indicator */}
       {badgeKind === "custom" && (
         <span
-          className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
+          className={`absolute top-1.5 right-1.5 w-2 h-1 rounded-[1px] ${
             selected ? "bg-white" : "bg-[#FC4C01]"
           }`}
           aria-label="Custom firmware behavior"
@@ -83,7 +83,7 @@ export const Key = ({
       )}
       {badgeKind === "safety" && (
         <span
-          className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
+          className={`absolute top-1.5 right-1.5 w-2 h-1 rounded-[1px] ${
             selected ? "bg-white/90" : "bg-amber-500"
           }`}
           aria-label="Protected safety key"
@@ -91,7 +91,7 @@ export const Key = ({
       )}
       {badgeKind === "unknown" && (
         <span
-          className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-red-500"
+          className="absolute top-1.5 right-1.5 w-2 h-1 rounded-[1px] bg-red-500"
           aria-label="Unknown behavior"
         />
       )}

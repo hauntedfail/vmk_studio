@@ -250,10 +250,14 @@ export const BuildAndFlashView = ({
               <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
                 <span>USB Keyboard</span>
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    status?.usbKeyboardConnected ? "bg-[#30D158]" : "bg-muted-foreground/30"
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold uppercase tracking-wider ${
+                    status?.usbKeyboardConnected
+                      ? "bg-[#30D158]/15 text-[#30D158]"
+                      : "bg-muted text-muted-foreground"
                   }`}
-                />
+                >
+                  {status?.usbKeyboardConnected ? "ONLINE" : "IDLE"}
+                </span>
               </div>
               <div className="font-semibold text-sm text-foreground">
                 {status?.usbKeyboardConnected ? "Left Half on USB" : "No Left Half on USB"}
@@ -268,10 +272,14 @@ export const BuildAndFlashView = ({
               <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
                 <span>XIAO-BOOT</span>
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    status?.bootloader.mounted ? "bg-[#FC4C01]" : "bg-muted-foreground/30"
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold uppercase tracking-wider ${
+                    status?.bootloader.mounted
+                      ? "bg-[#FC4C01]/15 text-[#FC4C01]"
+                      : "bg-muted text-muted-foreground"
                   }`}
-                />
+                >
+                  {status?.bootloader.mounted ? "MOUNTED" : "STANDBY"}
+                </span>
               </div>
               <div className="font-semibold text-sm text-foreground">
                 {status?.bootloader.mounted
@@ -291,10 +299,14 @@ export const BuildAndFlashView = ({
               <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
                 <span>macOS Helper</span>
                 <span
-                  className={`w-2 h-2 rounded-full ${
-                    status?.helperRunning ? "bg-[#30D158]" : "bg-muted-foreground/30"
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold uppercase tracking-wider ${
+                    status?.helperRunning
+                      ? "bg-[#30D158]/15 text-[#30D158]"
+                      : "bg-muted text-muted-foreground"
                   }`}
-                />
+                >
+                  {status?.helperRunning ? "ACTIVE" : "OFF"}
+                </span>
               </div>
               <div className="font-semibold text-sm text-foreground">
                 {status?.helperRunning

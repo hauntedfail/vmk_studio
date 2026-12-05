@@ -30,8 +30,8 @@ export const LiveKeymapGuide = ({
     Boolean(rightArt?.exists && rightArt.lastFlash?.matchesBuilt);
 
   return (
-    <div className="h-full overflow-y-auto flex items-center justify-center p-6 sm:p-10 bg-background">
-      <div className="max-w-2xl w-full space-y-8">
+    <div className="h-full overflow-y-auto flex flex-col p-6 sm:p-10 bg-background">
+      <div className="max-w-2xl w-full mx-auto my-auto space-y-8">
         {/* Hero */}
         <div className="text-center space-y-4">
           <div className="mx-auto w-14 h-14 rounded-2xl bg-surface border border-border flex items-center justify-center shadow-sm">

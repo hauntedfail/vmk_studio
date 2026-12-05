@@ -411,6 +411,7 @@ function App() {
             />
             <ConnectModal
               open={showConnectModal && !backend}
+              browserOnly={browserOnlyMode}
               transports={ZMK_TRANSPORTS}
               onTransportCreated={onConnectZmk}
               rynkTransports={rynkTransports}

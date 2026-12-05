@@ -328,7 +328,7 @@ export const CustomBehaviorsAndFilesView = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-medium text-foreground truncate">
                       <span
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        className={`w-1 h-3 rounded-sm shrink-0 ${
                           selected ? "bg-[#FC4C01]" : "bg-muted-foreground/50"
                         }`}
                       />
@@ -373,9 +373,11 @@ export const CustomBehaviorsAndFilesView = ({
                   <span className="truncate font-mono">{f.label}</span>
                   {f.modified && (
                     <span
-                      className="w-1.5 h-1.5 rounded-full bg-[#FC4C01] shrink-0"
+                      className="px-1 py-0.5 rounded bg-[#FC4C01]/15 text-[#FC4C01] text-[9px] font-mono font-semibold uppercase shrink-0"
                       title="Modified in git"
-                    />
+                    >
+                      MOD
+                    </span>
                   )}
                 </button>
               );
@@ -388,7 +390,9 @@ export const CustomBehaviorsAndFilesView = ({
         <div className="flex flex-col min-w-0 min-h-0 overflow-hidden bg-background">
           <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3 bg-surface border-b border-border text-xs">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#FC4C01]" />
+              <span className="px-1.5 py-0.5 rounded bg-[#FC4C01]/15 text-[#FC4C01] text-[10px] font-mono font-semibold uppercase">
+                Custom
+              </span>
               <span className="font-semibold text-foreground">
                 {editingBehavior.displayName}
               </span>

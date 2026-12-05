@@ -27,6 +27,7 @@ export type TransportFactory = {
 
 export interface ConnectModalProps {
   open?: boolean;
+  browserOnly?: boolean;
   transports: TransportFactory[];
   onTransportCreated: (t: RpcTransport, label?: string) => void;
   rynkTransports?: RynkTransportOption[];
@@ -216,6 +217,7 @@ function ZmkSimplePicker({
 
 export const ConnectModal = ({
   open,
+  browserOnly = false,
   transports,
   onTransportCreated,
   rynkTransports = [],
@@ -397,7 +399,9 @@ export const ConnectModal = ({
         {onDismiss && (
           <div className="pt-3 border-t border-base-300 flex items-center justify-between gap-2">
             <span className="text-xs opacity-65">
-              Flashing firmware? Close this dialog and use Build &amp; Flash directly.
+              {browserOnly
+                ? "Need to patch a .uf2 offline? Close this dialog and open UF2 Patcher (Build & Flash requires the desktop app)."
+                : "Flashing firmware? Close this dialog and use Build & Flash directly."}
             </span>
             <button
               type="button"

@@ -776,9 +776,9 @@ export function ToucanHardwareModules({
           }}
         />
 
-        {/* Status indicator dot shown only on hover or selection to keep resting matte glass authentic */}
+        {/* Status indicator bar shown only on hover or selection to keep resting matte glass authentic */}
         <span
-          className={`pointer-events-none absolute top-2 right-2 w-1.5 h-1.5 rounded-full transition-opacity ${
+          className={`pointer-events-none absolute top-2 right-2 w-2 h-1 rounded-[1px] transition-opacity ${
             tpEnabled ? "bg-[#FC4C01]" : "bg-zinc-600"
           } ${tpSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
         />
