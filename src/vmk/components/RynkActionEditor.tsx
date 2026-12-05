@@ -336,6 +336,12 @@ export const RynkActionEditor = ({
   };
 
   const handleKindChange = (nextKind: EditorKind) => {
+    if (nextKind === "macro" && (capabilities.maxMacros ?? 0) === 0) {
+      return;
+    }
+    if (nextKind === "morse" && (capabilities.maxMorses ?? 0) === 0) {
+      return;
+    }
     setSelectedKind(nextKind);
     switch (nextKind) {
       case "none":
@@ -363,9 +369,11 @@ export const RynkActionEditor = ({
         onActionChanged({ Tap: { Key: { Hid: hidState.key === "No" ? "A" : hidState.key } } });
         break;
       case "macro":
+        if ((capabilities.maxMacros ?? 0) === 0) return;
         onActionChanged({ Single: { TriggerMacro: 0 } });
         break;
       case "morse":
+        if ((capabilities.maxMorses ?? 0) === 0) return;
         onActionChanged({ Morse: 0 });
         break;
       case "kbctrl":
@@ -539,10 +547,10 @@ export const RynkActionEditor = ({
             <option value="tap">Tap Action</option>
             <option value="kbctrl">Keyboard Control</option>
             <option value="special">Special Key</option>
-            <option value="macro">
+            <option value="macro" disabled={(capabilities.maxMacros ?? 0) === 0}>
               Macro ({capabilities.maxMacros ?? 0} slots)
             </option>
-            <option value="morse">
+            <option value="morse" disabled={(capabilities.maxMorses ?? 0) === 0}>
               Morse ({capabilities.maxMorses ?? 0} slots)
             </option>
             <option value="user">User Key</option>

@@ -151,7 +151,6 @@ function App() {
     null
   );
   const [snapshots, setSnapshots] = useState<SnapshotSummary[]>([]);
-  const [workspaceLoading, setWorkspaceLoading] = useState(true);
 
   const rynkTransports = useMemo(() => getAvailableRynkTransports(), []);
 
@@ -171,8 +170,6 @@ function App() {
         setSnapshots(snaps);
       } catch (e) {
         console.warn("VMK local workspace bridge unavailable (browser-only mode):", e);
-      } finally {
-        setWorkspaceLoading(false);
       }
     },
     [customPaths]
@@ -279,13 +276,13 @@ function App() {
         await backend.discardChanges();
         setUnsaved(false);
         toast.info("Discarded unsaved keyboard changes");
+        reset();
+        setReloadToken((t) => t + 1);
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to discard changes"
         );
       }
-      reset();
-      setReloadToken((t) => t + 1);
     }
     void doDiscard();
   }, [backend, reset]);
@@ -390,8 +387,7 @@ function App() {
       ? `${backend.info.protocolVersion ?? backend.protocol.toUpperCase()}${backend.info.transportLabel ? ` · ${backend.info.transportLabel}` : ""}`
       : "Browser client mode";
 
-  const browserOnlyMode =
-    !workspaceLoading && !firmwareModel && !workspaceStatus?.repoExists;
+  const browserOnlyMode = !firmwareModel && !workspaceStatus?.repoExists;
 
   useEffect(() => {
     if (browserOnlyMode && (activeTab === "files" || activeTab === "build")) {

@@ -21,7 +21,7 @@ import {
   decodeHidUsageWithMods,
   encodeHidUsageWithMods,
 } from "../vmk/customBehaviors";
-import { useCallback, useMemo } from "react";
+import { useCallback, useId, useMemo } from "react";
 import { ChevronDown } from "lucide-react";
 
 export interface HidUsagePage {
@@ -119,6 +119,7 @@ export const HidUsagePicker = ({
   onValueChanged,
   isDisabled = false,
 }: HidUsagePickerProps) => {
+  const labelId = useId();
   const decoded = useMemo(
     () => (value !== undefined ? decodeHidUsageWithMods(value) : undefined),
     [value]
@@ -158,7 +159,7 @@ export const HidUsagePicker = ({
   return (
     <div className="flex flex-wrap items-center gap-2 relative">
       {label && (
-        <Label id="hid-usage-picker" className="text-xs font-medium opacity-80">
+        <Label id={labelId} className="text-xs font-medium opacity-80">
           {label}:
         </Label>
       )}
@@ -166,7 +167,7 @@ export const HidUsagePicker = ({
         isDisabled={isDisabled}
         selectedKey={decoded && decoded.baseUsage !== 0 ? decoded.baseUsage : null}
         onSelectionChange={selectionChanged}
-        aria-labelledby="hid-usage-picker"
+        aria-labelledby={label ? labelId : undefined}
       >
         <div className="flex">
           <Input className="px-2 py-1 text-sm rounded-l bg-base-100 border border-base-300 disabled:opacity-50" />

@@ -1495,27 +1495,86 @@ export const VisualRepoKeymapEditor = ({
                           <option value="BT_DISC">BT_DISC</option>
                         </select>
                         {(parsedSelected.params[0] === "BT_SEL" ||
-                          parsedSelected.params[0] === "BT_DISC") && (
-                          <select
-                            disabled={selectedLocked}
-                            value={parsedSelected.params[1] || "0"}
-                            onChange={(e) =>
-                              updateSelectedKeyBinding(
-                                formatDtsBindingExpr("&bt", [
-                                  parsedSelected.params[0],
-                                  e.target.value,
-                                ])
-                              )
+                          parsedSelected.params[0] === "BT_DISC") &&
+                          (() => {
+                            const currentProfileNum = Number.parseInt(
+                              parsedSelected.params[1] || "0",
+                              10
+                            );
+                            const modelExtras = firmwareModel as
+                              | (FirmwareModel & {
+                                  CONFIG_BT_MAX_CONN?: number | string;
+                                  CONFIG_BT_MAX_PAIRED?: number | string;
+                                })
+                              | null;
+                            const confExtras = firmwareModel?.conf as
+                              | (FirmwareModel["conf"] & {
+                                  CONFIG_BT_MAX_CONN?: number | string;
+                                  CONFIG_BT_MAX_PAIRED?: number | string;
+                                  btMaxConn?: number;
+                                  btMaxPaired?: number;
+                                })
+                              | undefined;
+                            const rawConfiguredMax =
+                              confExtras?.CONFIG_BT_MAX_PAIRED ??
+                              confExtras?.CONFIG_BT_MAX_CONN ??
+                              confExtras?.btMaxPaired ??
+                              confExtras?.btMaxConn ??
+                              modelExtras?.CONFIG_BT_MAX_PAIRED ??
+                              modelExtras?.CONFIG_BT_MAX_CONN;
+                            const parsedMax =
+                              typeof rawConfiguredMax === "number"
+                                ? rawConfiguredMax
+                                : typeof rawConfiguredMax === "string"
+                                  ? Number.parseInt(rawConfiguredMax, 10)
+                                  : Number.NaN;
+                            let maxBtProfile = Math.max(
+                              4,
+                              Number.isFinite(currentProfileNum) &&
+                                currentProfileNum > 4
+                                ? currentProfileNum
+                                : 4
+                            );
+                            if (Number.isFinite(parsedMax) && parsedMax > 0) {
+                              maxBtProfile = Math.max(
+                                maxBtProfile,
+                                parsedMax - 1
+                              );
                             }
-                            className={INPUT_CLS}
-                          >
-                            {[0, 1, 2, 3, 4].map((p) => (
-                              <option key={p} value={String(p)}>
-                                Profile {p}
-                              </option>
-                            ))}
-                          </select>
-                        )}
+                            const denseUpper = Math.min(maxBtProfile, 31);
+                            const btProfiles = Array.from(
+                              { length: denseUpper + 1 },
+                              (_, idx) => idx
+                            );
+                            if (
+                              Number.isFinite(currentProfileNum) &&
+                              currentProfileNum > denseUpper
+                            ) {
+                              btProfiles.push(currentProfileNum);
+                            }
+
+                            return (
+                              <select
+                                disabled={selectedLocked}
+                                value={parsedSelected.params[1] || "0"}
+                                onChange={(e) =>
+                                  updateSelectedKeyBinding(
+                                    formatDtsBindingExpr("&bt", [
+                                      parsedSelected.params[0],
+                                      e.target.value,
+                                    ])
+                                  )
+                                }
+                                className={INPUT_CLS}
+                              >
+                                {btProfiles.map((p) => (
+                                  <option key={p} value={String(p)}>
+                                    Profile {p}
+                                  </option>
+                                ))}
+                              </select>
+                            );
+                          })()}
                       </div>
                     )}
 
